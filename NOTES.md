@@ -337,8 +337,22 @@ round trip per file open (not measured for the course's few files).
 - Input: ghostty-web reads `keydown` (plus composition and paste) and
   cancels `beforeinput`. Text that arrives only as an input event, without
   a keydown, is dropped: Claude's in-app browser "type text" action (CDP
-  insertText) typed nothing, while key presses worked. Some phone keyboards
-  may send text that way; *not verified on a phone*.
+  insertText) typed nothing, while key presses worked. **Android keyboards
+  do exactly this** (reported 2026-12-04: no typing in Brave on Android,
+  while an iPhone worked): Gboard sends keydown with keyCode 229
+  ("Unidentified"), which ghostty-web ignores, and the text only in a
+  `beforeinput`, which it cancels. Fixed in `web/main.js`
+  (`installSoftKeyboardInput`): a capturing `beforeinput` listener sends
+  insertText, line breaks, backspace, delete-word and forward-delete to the
+  shell as typed input; composition stays with ghostty-web's
+  `compositionend` handler; autocorrect replacements are dropped (the
+  hidden textarea holds no text to replace). `tests/soft-keyboard.mjs`
+  replays the Android event sequence and checks that desktop keys and IME
+  composition are not doubled: all pass in Chromium 158 (mobile emulation)
+  and Firefox 161. *Not yet verified on a real Android phone.* Known
+  limitation: while a keyboard composes a word (suggestion bar), the word
+  appears in the terminal only when it is committed (space, enter or
+  picking a suggestion).
 - Scrollbar bug (found 2026-12-04, worked around in `web/main.js`):
   ghostty-web 0.4.0 draws its scrollbar inside the text area. It first
   fills a 14 px strip at the canvas's right edge with the background, which

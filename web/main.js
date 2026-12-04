@@ -167,6 +167,75 @@ const theme = {
   brightWhite: "#a6adc8",
 };
 
+// Soft keyboards (Gboard and others on Android, in Chrome, Brave, ...) send
+// keydown with keyCode 229 ("Unidentified") and deliver the text only
+// through a `beforeinput` event. ghostty-web 0.4.0 ignores keyCode 229 and
+// cancels every beforeinput, so on Android nothing typed reached the shell.
+// This hands that text to the terminal as user input. Desktop keys never get
+// here: ghostty-web cancels their keydown, and a cancelled keydown fires no
+// beforeinput. Composition (an IME, or a keyboard composing a word) still
+// goes through ghostty-web's own compositionend handler, which sends the
+// finished word; here we only empty the hidden textarea afterwards, so the
+// next word does not start from the previous one.
+function installSoftKeyboardInput(term) {
+  const el = term.element;
+  const send = (data) => term.input(data, true);
+  const empty = (target) => {
+    if (target && "value" in target) setTimeout(() => (target.value = ""), 0);
+  };
+  el.addEventListener(
+    "beforeinput",
+    (e) => {
+      if (e.isComposing || e.inputType.startsWith("insertComposition")) return;
+      let data;
+      switch (e.inputType) {
+        case "insertText":
+          data = e.data;
+          break;
+        case "insertLineBreak":
+        case "insertParagraph":
+          data = "\r";
+          break;
+        case "deleteContentBackward":
+          data = "\x7f";
+          break;
+        case "deleteWordBackward":
+          data = "\x17";
+          break;
+        case "deleteContentForward":
+          data = "\x1b[3~";
+          break;
+        default:
+          // insertFromPaste goes through ghostty-web's paste handler;
+          // insertReplacementText (autocorrect) would replace text the
+          // empty textarea never held, so it is dropped.
+          return;
+      }
+      e.preventDefault();
+      if (data) send(data);
+      empty(e.target);
+    },
+    { capture: true },
+  );
+  el.addEventListener("compositionend", (e) => empty(e.target), { capture: true });
+  // Fallback for text that lands in the textarea without a beforeinput we
+  // could cancel (seen with Playwright's insertText in Firefox, which only
+  // fires `input`): send what arrived, then empty the textarea. Composition
+  // input is skipped: ghostty-web's compositionend handler sends that.
+  el.addEventListener(
+    "input",
+    (e) => {
+      if (e.isComposing || (e.inputType && e.inputType !== "insertText")) return;
+      const t = e.target;
+      if (t && "value" in t && t.value) {
+        send(t.value);
+        t.value = "";
+      }
+    },
+    { capture: true },
+  );
+}
+
 function showProblem(title, lines) {
   document.getElementById("terminal").hidden = true;
   const el = document.getElementById("problem");
@@ -223,6 +292,7 @@ async function main() {
   // "running in y|ur browser" after narrowing the window. Without the
   // overlay, scrolling with the wheel or touch still works.
   term.renderer.renderScrollbar = () => {};
+  installSoftKeyboardInput(term);
   fit.fit();
   term.focus();
   term.write("\x1b[38;2;203;166;247mBooting Linux in your browser…\x1b[0m\r\n");
