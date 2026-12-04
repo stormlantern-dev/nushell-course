@@ -125,6 +125,22 @@ verified.
   100 MB per-file limit. The release archive (`tar | gzip -9` of `dist/`)
   is 23.5 MB and byte-identical between two packings.
 
+## Image cache in CI (2026-12-04)
+
+- Key: `course-image-<IMAGE_CACHE_VERSION>-<nu scripts/image-key.nu>`.
+  Checked locally: the key stays the same after editing `web/main.js`,
+  `web/style.css`, `web/index.html`, `README.md`, or the font pin; it
+  changes after editing `lessons.nuon`, the hidden
+  `.config/nushell/config.nu`, `data/services.csv`,
+  `scripts/build-image.nu`, the mkfs options in `pins.nuon`, or adding a
+  file under `image/rootfs/`.
+- Same inputs, same bytes: two local builds were identical (`cmp`), and
+  the image the v0.1.1 release workflow built on GitHub's runner was
+  byte-identical to the local build of the same commit (SHA-256
+  `bfd35d016a4fb499f3dd890e904140233fd4327a309fcdec90241a2a63cebae6`).
+  So a cache hit gives the image a build would.
+- Not yet verified: a real cache hit in CI (needs a push).
+
 ## Failure modes (what the user sees)
 
 - **No JSPI** (older browsers): the page calls unkernel's

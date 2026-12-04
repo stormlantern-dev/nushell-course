@@ -182,7 +182,27 @@ mkdir -p dist/lessons/nushell
 tar -xzf nushell-course-site.tar.gz -C dist/lessons/nushell
 ```
 
-(`sh`, because it runs in the blog's CI.) Updating the course on the blog
+(`sh`, because it runs in the blog's CI.)
+
+### Image cache
+
+Building the image takes about 4 minutes in CI (zstd level 22), but it
+only changes with its inputs, so the workflow caches `build/course.erofs`
+under a key made by `nu scripts/image-key.nu`: a hash of
+`scripts/build-image.nu`, the image's pins in `image/pins.nuon` (not the
+font) and every file under `image/rootfs/` (path, mode, content).
+`nu scripts/image-key.nu --list` shows what it covers. A release that
+changes only the page, the font or the link card restores the image
+instead of building it. The build is reproducible, so a restored image
+is the same bytes a build would give.
+
+The workflow also runs on pushes to `main` that touch the image's inputs,
+which builds the image and saves the cache there: GitHub only lets a run
+restore caches from its own ref or the default branch, so a cache saved
+by one tag's run would not reach the next tag.
+
+To force a fresh build, bump `IMAGE_CACHE_VERSION` (`v1` → `v2`) in the
+workflow; it prefixes the key. Updating the course on the blog
 means tagging a new release here and bumping the tag and hash there.
 
 ## License
