@@ -141,6 +141,67 @@ verified.
   So a cache hit gives the image a build would.
 - Not yet verified: a real cache hit in CI (needs a push).
 
+## Deploys and cached files (2026-12-04)
+
+- **Seen live** (after v0.1.2 went out, in Claude's in-app Chromium, on a
+  browser that had loaded v0.1.1): the first reload failed with "distro:
+  …/distros/course.erofs … server does not support Range requests" (under
+  `astro preview`: "range 0-262143: longer than asked"); a second reload
+  booted but showed 0/11 although localStorage held
+  `{"v":1,"passed":[1,2],"current":3}`. The `main.js` that ran came from
+  the browser cache (transferSize 0) and was v0.1.1's, without progress
+  code; a no-store fetch returned the new one; `unkernel.wasm` revalidated
+  (304).
+- **Cause:** Pages sends `Cache-Control: max-age=600` and an ETag that
+  changes with every deploy. For 10 minutes after a deploy a returning
+  browser mixes cached old files with new ones. The image changed size
+  (17,661,952 → 17,657,856 bytes), so cached and new range reads of the
+  same `distros/course.erofs` disagreed, and an old `main.js` ran against
+  the new image. Not specific to v0.1.2: every deploy could do this.
+- **Fix:** every file the page loads, apart from `index.html`, has a name
+  that changes with its content. `scripts/build-site.nu` puts each
+  component in a directory named by a hash of its files, so relative
+  imports inside keep working (unkernel loads its wasm and chunks from
+  next to its own module): `app-<h>/` (`main.js`, `style.css`),
+  `fonts-<h>/`, `vendor/unkernel-<h>/`, `vendor/ghostty-web-<h>/`, and
+  the image as `distros/course-<h>.erofs`. `index.html` names exactly one
+  such set: the importmap entries, the stylesheet and module its loader
+  adds, and `<meta name="course-distro">`, which `main.js` boots from;
+  `<meta name="course-build">` and `build.json` carry the build id.
+  `og-image.jpg`, `LICENSE` and `NOTICE.md` keep their names. A browser
+  can now only run one build's files together: an old cached
+  `index.html` names old files, which either all come from its cache or
+  are missing.
+- **Recovery:** when the page's script fails to load, or the boot fails
+  with a missing file or a range or size error, the page reloads once
+  from the server with a one-off `?r=<time>` (which also gets past a
+  cached `index.html`); with `?r=` present it does not reload again, and
+  after a good boot the marker is removed from the address bar. A URL
+  marker instead of sessionStorage, so it also works where storage is
+  blocked.
+- **Tests** (`tests/deploy.mjs`; `scripts/serve.mjs --pages-cache` sends
+  `max-age=600`, an mtime-size ETag, `Last-Modified`, and 304), each
+  serving A under `/lessons/nushell/`, then swapping to B in the same
+  browser context, with progress stored:
+  - A = a hashed build with the v0.1.1 image (17,657,856 bytes) and a
+    changed `main.js`, B = this build (image 17,661,952 bytes). Reload:
+    boots B, 2/11 restored, no console errors. Navigating again (cached A
+    `index.html`): A's image is gone (404), exactly one recovery reload,
+    boots B, 2/11. Chromium 158 and Firefox 161: passed.
+  - A = the real v0.1.1 release (unhashed). Reload: boots B, 2/11, no
+    console errors, Chromium 158 and Firefox 161.
+  - A deploy whose own `index.html` names a missing file: one reload,
+    then "could not load the course's files; reload the page to try
+    again", no loop (Chromium 158 and Firefox 161).
+- **Not covered:** a browser that cached v0.1.2's or an older
+  `index.html` less than 10 minutes before the first deploy with this
+  fix can still fail once when it navigates there: that old page has no
+  recovery code (in the test, navigating with the v0.1.1 `index.html`
+  cached showed the old error). It clears when the cache expires, or with
+  a hard reload. Not tested: Safari, a deploy landing while a page is
+  loading, and an HTTP cache that keeps parts of an image (range
+  responses) longer than the rest.
+
 ## Lesson progress across reloads (2026-12-04)
 
 - Stored: `{"v": 1, "passed": [ids], "current": id or null}` in

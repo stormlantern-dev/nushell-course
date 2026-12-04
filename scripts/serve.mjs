@@ -26,6 +26,10 @@ const prefix = (opt("--prefix", "") ?? "").replace(/\/+$/, "");
 // --log: one JSON line per response on stdout (path, status, bytes sent),
 // so tests can count what a boot downloads, the worker's requests included.
 const log = flag("--log");
+// --pages-cache: cache headers like GitHub Pages sends (measured on the
+// blog, NOTES.md): Cache-Control max-age=600, an ETag made of the file's
+// mtime and size, Last-Modified, and 304 for a matching If-None-Match.
+const pagesCache = flag("--pages-cache");
 const logLine = (req, status, bytes) => log && console.log(JSON.stringify({ path: new URL(req.url, "http://x").pathname, status, range: req.headers.range ?? null, bytes }));
 
 const types = {
@@ -69,8 +73,18 @@ createServer((req, res) => {
   const headers = {
     "Content-Type": types[extname(path)] ?? "application/octet-stream",
     "Accept-Ranges": "bytes",
-    "Cache-Control": "no-cache",
+    "Cache-Control": pagesCache ? "max-age=600" : "no-cache",
   };
+  if (pagesCache) {
+    const etag = `"${Math.floor(st.mtimeMs / 1000).toString(16)}-${st.size.toString(16)}"`;
+    headers.ETag = etag;
+    headers["Last-Modified"] = st.mtime.toUTCString();
+    if (req.headers["if-none-match"] === etag) {
+      res.writeHead(304, headers).end();
+      logLine(req, 304, 0);
+      return;
+    }
+  }
   if (isolate) {
     headers["Cross-Origin-Opener-Policy"] = "same-origin";
     headers["Cross-Origin-Embedder-Policy"] = "require-corp";

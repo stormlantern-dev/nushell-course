@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Nushell course</title>
+  <!-- Filled in by scripts/build-site.nu: this build's id and its image. -->
+  <meta name="course-build" content="dev">
+  <meta name="course-distro" content="./distros/course.erofs">
   <meta name="description" content="An interactive Nushell course that runs a real Linux and Nushell in your browser tab. No install, no server.">
   <!-- social-meta: Open Graph and Twitter tags with absolute URLs, inserted
        here by scripts/build-site.nu --site-url (none in local builds) -->
@@ -23,6 +26,21 @@
     // load nothing else. The stylesheet and the module are added here, not
     // as tags, so that the browser's preload scanner cannot fetch them from
     // the wrong place first.
+    //
+    // After a deploy, a browser may still hold the previous index.html,
+    // which names files that are gone (their names change with their
+    // content). When the page's files fail to load, or the boot fails in a
+    // way that points at that, reload once from the server: a one-off ?r=
+    // in the URL also keeps the stale index.html out of the way, and stops
+    // a second automatic reload.
+    window.__courseRecover = (why) => {
+      const url = new URL(location.href);
+      if (url.searchParams.has("r")) return false;
+      console.warn("reloading once from the server:", why);
+      url.searchParams.set("r", String(Date.now()));
+      location.replace(url.href);
+      return true;
+    };
     if (!location.pathname.endsWith("/") && !location.pathname.endsWith(".html")) {
       location.replace(location.pathname + "/" + location.search + location.hash);
     } else {
@@ -33,6 +51,12 @@
       const main = document.createElement("script");
       main.type = "module";
       main.src = "./main.js";
+      main.onerror = () => {
+        if (window.__courseRecover("the page's script did not load")) return;
+        const status = document.getElementById("status");
+        status.textContent = "could not load the course's files; reload the page to try again";
+        status.className = "status error";
+      };
       document.head.append(main);
     }
   </script>

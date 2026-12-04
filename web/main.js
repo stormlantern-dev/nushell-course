@@ -13,7 +13,10 @@ import { init, Terminal, FitAddon } from "ghostty-web";
 import { checkSupport, createKernel } from "unkernel";
 
 const params = new URLSearchParams(location.search);
-const DISTRO = params.get("distro") ?? "./distros/course.erofs";
+// The image this build ships, named by its content (index.html, filled in
+// by scripts/build-site.nu).
+const DISTRO = params.get("distro") ?? document.querySelector('meta[name="course-distro"]')?.content ?? "./distros/course.erofs";
+const BUILD = document.querySelector('meta[name="course-build"]')?.content ?? "dev";
 const SHELL = params.get("shell") ?? "nu";
 const WORKER = params.get("worker") !== "0";
 const MEM = Number(params.get("mem") ?? 256);
@@ -32,7 +35,7 @@ const status = (text, cls = "") => {
 
 // Measured facts for the README/NOTES, readable from devtools or a test
 // driver as window.__course.
-const metrics = { t0: performance.now(), marks: {}, userAgent: navigator.userAgent };
+const metrics = { t0: performance.now(), marks: {}, userAgent: navigator.userAgent, build: BUILD };
 window.__course = metrics;
 const mark = (name) => {
   metrics.marks[name] = Math.round(performance.now() - metrics.t0);
@@ -294,7 +297,21 @@ async function main() {
   );
 }
 
-main().catch((e) => {
+// Errors that mean this page's files and the server's no longer match:
+// a missing file, or an image whose size or range answers differ from what
+// was read before (a cached part of an older image). index.html then
+// reloads once from the server.
+const STALE = /\b404\b|Range|range \d+-\d+|longer than asked|size|Failed to fetch|Importing a module script failed|error loading dynamically imported module/i;
+
+main().then(() => {
+  // A successful boot after a recovery reload: drop the ?r= marker.
+  const url = new URL(location.href);
+  if (url.searchParams.has("r")) {
+    url.searchParams.delete("r");
+    history.replaceState(null, "", url.href);
+  }
+}).catch((e) => {
+  if (STALE.test(String(e?.message ?? e)) && window.__courseRecover?.(String(e?.message ?? e))) return;
   console.error(e);
   status(`error: ${e.message}`, "error");
   metrics.error = String(e?.stack ?? e);

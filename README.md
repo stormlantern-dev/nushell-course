@@ -54,7 +54,13 @@ The terminal's font (JetBrainsMono Nerd Font Mono, subset to woff2) is
 committed in `web/fonts/`; `nu scripts/build-font.nu` rebuilds it from the
 pinned Nerd Fonts release.
 
-`dist/` is the whole site: copy it to any static host. It needs HTTP Range
+`dist/` is the whole site. Apart from `index.html`, `og-image.jpg`,
+`LICENSE` and `NOTICE.md`, every file sits in a directory named by a
+hash of its contents (`app-<h>/`, `fonts-<h>/`, `vendor/unkernel-<h>/`,
+`vendor/ghostty-web-<h>/`, `distros/course-<h>.erofs`), and `index.html`
+names exactly that set, so a browser never runs files of two deploys
+together; `build.json` lists the names. `--out` and `--image` build
+elsewhere or from another image. Copy `dist/` to any static host. It needs HTTP Range
 support for the image (every common static host has it) and no special
 headers (see Hosting).
 
@@ -69,6 +75,7 @@ nu tests/lessons.nu                          # every lesson's solution passes, w
 node tests/guest.mjs                         # boot the image in Node, drive nu on a pty like a learner
 node tests/browser.mjs --browser chromium    # the page in a real browser, with timings
 node tests/browser.mjs --browser firefox --isolate
+node tests/deploy.mjs --a <old site> --b <new site>   # a deploy while the old one is cached
 node tests/screenshots.mjs --label now      # build/look-now-*.png, desktop and 390 px
 node tests/render-check.mjs                  # what the terminal draws: build/render-now.png
 ```
