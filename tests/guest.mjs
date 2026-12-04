@@ -1,6 +1,6 @@
 // Boot build/course.erofs in Node, start nu on a pty the way the page does,
 // and drive the course like a learner: wait for the welcome text, run
-// `les 1`, a wrong and a right `check 1`, and `les`.
+// `lesson 1`, a wrong and a right `check 1`, and `lesson`.
 //
 //   node tests/guest.mjs
 import { createKernel } from "unkernel";
@@ -50,12 +50,12 @@ async function type(line, expect) {
 }
 
 const welcomeMs = await waitFor("Welcome to the Nushell course!");
-await type("les 1", "Lesson 1");
+await type("lesson 1", "Lesson 1");
 await type("check 1 { 7 }", "Not yet");
 await type("check 1 { open data/services.csv | length }", "Correct");
 await type("cd /tmp", "/tmp");
 await type("check 1 { open data/services.csv | length }", "Correct");
-await type("les", "1 of 11 done");
+await type("lesson", "1 of 11 done");
 await type("$env.TERM", "xterm-256color");
 
 console.log(JSON.stringify({

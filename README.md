@@ -17,7 +17,7 @@ keypress → ghostty-web → pty.write() ─┐
 ghostty-web renders ← term.write() ← pty.output
 ```
 
-Inside, the course is plain Nushell: `les 1` shows lesson 1, and
+Inside, the course is plain Nushell: `lesson 1` shows lesson 1, and
 `check 1 { your pipeline }` runs your pipeline and compares its
 *structured* result with the expected one.
 
@@ -76,8 +76,8 @@ node tests/browser.mjs --browser firefox --isolate
 | --- | --- |
 | `web/` | the page: `index.html`, `main.js` (boot + terminal), `style.css` |
 | `image/pins.nuon` | pinned inputs of the image |
-| `image/rootfs/opt/training/trainer.nu` | `les` and `check` |
-| `image/rootfs/opt/training/lessen.nuon` | the lessons |
+| `image/rootfs/opt/training/trainer.nu` | `lesson` and `check` |
+| `image/rootfs/opt/training/lessons.nuon` | the lessons |
 | `image/rootfs/home/user/data/` | the course's data files (`~/data` in the guest) |
 | `image/rootfs/home/user/.config/nushell/config.nu` | loads the trainer, prints the welcome |
 | `scripts/` | image and site builds, the dev server, a Node smoke test |
@@ -85,7 +85,7 @@ node tests/browser.mjs --browser firefox --isolate
 
 ## Writing lessons
 
-Each lesson in `lessen.nuon` is a record:
+Each lesson in `lessons.nuon` is a record:
 
 ```nu
 {
@@ -94,7 +94,7 @@ Each lesson in `lessen.nuon` is a record:
   explanation: r#'Text. `code` is coloured, *word* is bold, and a line
 starting with "> " is an example command, syntax-highlighted.'#
   assignment: "What to return."
-  hint: "Shown by `les 3 --hint`."
+  hint: "Shown by `lesson 3 --hint`."
   setup: "def ..."                 # optional: run before `check` in tests
   solution: "open data/services.csv | where language == \"Rust\" | get name"
   check: {

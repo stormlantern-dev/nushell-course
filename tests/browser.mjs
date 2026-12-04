@@ -1,5 +1,5 @@
 // End-to-end test and measurements in a real browser: serve dist/, open the
-// page, wait for nu's welcome text, type `les 1` and a `check`, and report
+// page, wait for nu's welcome text, type `lesson 1` and a `check`, and report
 // boot timings and bytes downloaded.
 //
 //   node tests/browser.mjs [--browser chromium|firefox] [--exe PATH]
@@ -95,7 +95,7 @@ try {
     await page.click("#terminal");
     await waitForPrompt(page);
     let t = Date.now();
-    await page.keyboard.type("les 1\n");
+    await page.keyboard.type("lesson 1\n");
     await waitForText(page, "Lesson 1 Everything is data");
     const lesMs = Date.now() - t;
 

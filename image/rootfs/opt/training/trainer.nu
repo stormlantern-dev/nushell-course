@@ -1,6 +1,6 @@
-# The course trainer: `les` shows lessons, `check` checks answers.
+# The course trainer: `lesson` shows lessons, `check` checks answers.
 #
-# Loaded from the course user's config.nu. Lessons live in lessen.nuon next
+# Loaded from the course user's config.nu. Lessons live in lessons.nuon next
 # to this file: id, title, explanation, assignment, hint, solution, and
 # check: { expected, compare?, requires? }.
 #
@@ -25,7 +25,7 @@ const C = {
 
 def "course dir" [] { $env.TRAINING_DIR? | default "/opt/training" }
 
-def "course lessons" [] { open (course dir | path join lessen.nuon) }
+def "course lessons" [] { open (course dir | path join lessons.nuon) }
 
 def "course lesson" [nr: int] {
     let found = (course lessons | where id == $nr)
@@ -33,7 +33,7 @@ def "course lesson" [nr: int] {
         let ids = (course lessons | get id)
         error make {
             msg: $"There is no lesson ($nr)."
-            help: $"Lessons are numbered ($ids | first) to ($ids | last). Type `les` for the list."
+            help: $"Lessons are numbered ($ids | first) to ($ids | last). Type `lesson` for the list."
         }
     }
     $found | first
@@ -86,10 +86,10 @@ def "course rule" [] {
 # Show a lesson, or the list of lessons.
 #
 # Examples:
-#   les          the list, with your progress
-#   les 1        lesson 1
-#   les 1 --hint a hint for lesson 1
-def les [
+#   lesson          the list, with your progress
+#   lesson 1        lesson 1
+#   lesson 1 --hint a hint for lesson 1
+def lesson [
     nr?: int        # the lesson to show
     --hint (-h)     # show a hint for the assignment
     --solution (-s) # show a solution (try it yourself first!)
@@ -101,7 +101,7 @@ def les [
             let mark = if $l.id in $done { paint green "✓" } else { paint overlay "·" }
             print $"  ($mark) (paint blue ($l.id | fill --alignment right --width 2)) ($l.title)"
         }
-        print $"\n  Type (paint peach 'les 1') to start, or (paint peach 'les <nr>') for any lesson.\n"
+        print $"\n  Type (paint peach 'lesson 1') to start, or (paint peach 'lesson <nr>') for any lesson.\n"
         return
     }
     let l = (course lesson $nr)
@@ -122,7 +122,7 @@ def les [
     print ""
     print $"  (paint green --bold 'Assignment:') (course inline $l.assignment)"
     print ""
-    print $"  (paint sub 'Check your answer with') (paint peach $'check ($nr) { your pipeline }')(paint sub ', stuck? ')(paint peach $'les ($nr) --hint')"
+    print $"  (paint sub 'Check your answer with') (paint peach $'check ($nr) { your pipeline }')(paint sub ', stuck? ')(paint peach $'lesson ($nr) --hint')"
     print ""
 }
 
@@ -199,9 +199,9 @@ def check [
         let next = (course lessons | where id > $nr | get id | first 1)
         print $"\n  (paint green --bold '✓ Correct!') (paint sub $'Lesson ($nr) done.')"
         if ($next | is-empty) {
-            print $"  (paint mauve --bold 'That was the last lesson. Well done!') (paint sub 'Type') (paint peach 'les') (paint sub 'for an overview.')\n"
+            print $"  (paint mauve --bold 'That was the last lesson. Well done!') (paint sub 'Type') (paint peach 'lesson') (paint sub 'for an overview.')\n"
         } else {
-            print $"  (paint sub 'Next:') (paint peach $'les ($next.0)')\n"
+            print $"  (paint sub 'Next:') (paint peach $'lesson ($next.0)')\n"
         }
     } else {
         print $"\n  (paint red --bold '✗ Not yet.') (paint sub 'Expected:')"
@@ -211,7 +211,7 @@ def check [
         if ($value | describe) != ($expected | describe) {
             print $"  (paint yellow 'The types differ:') expected (paint peach ($expected | describe)), got (paint peach ($value | describe))."
         }
-        print $"  (paint sub 'Stuck?') (paint peach $'les ($nr) --hint')\n"
+        print $"  (paint sub 'Stuck?') (paint peach $'lesson ($nr) --hint')\n"
     }
 }
 
@@ -222,6 +222,6 @@ def "course welcome" [] {
     print $"  (paint sub 'This is a real Linux running in your browser, with Nushell as its shell.')"
     print $"  (paint sub 'Nothing runs on a server, and nothing you do here leaves this tab.')"
     print ""
-    print $"  Type (paint peach 'les') for the lessons, or (paint peach 'les 1') to start."
+    print $"  Type (paint peach 'lesson') for the lessons, or (paint peach 'lesson 1') to start."
     print ""
 }

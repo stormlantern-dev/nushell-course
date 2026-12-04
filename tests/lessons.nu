@@ -3,7 +3,7 @@
 #   - each lesson's reference solution passes `check`
 #   - a wrong answer, a failing pipeline, a missing custom command and
 #     non-text output for the json/csv lessons are reported as "Not yet"
-#   - `les` renders every lesson without errors
+#   - `lesson` renders every lesson without errors
 #
 #   nu tests/lessons.nu
 #
@@ -23,7 +23,7 @@ def main [] {
     }
 
     # Any parser warning (a deprecated command, say) is a failure.
-    let warm = (do $run "les")
+    let warm = (do $run "lesson")
     if ($warm.stderr | str contains "Warning") {
         print -e $warm.stderr
         exit 1
@@ -35,7 +35,7 @@ def main [] {
     }
 
     mut failures = []
-    let lessons = (open ($training | path join lessen.nuon))
+    let lessons = (open ($training | path join lessons.nuon))
 
     for l in $lessons {
         let setup = ($l.setup? | default "")
@@ -43,9 +43,9 @@ def main [] {
         if $r.exit_code != 0 or not ($r.stdout | str contains "Correct") {
             $failures = ($failures | append $"lesson ($l.id) solution: ($r.stdout)($r.stderr)")
         }
-        let shown = (do $run $"les ($l.id); les ($l.id) --hint; les ($l.id) --solution")
+        let shown = (do $run $"lesson ($l.id); lesson ($l.id) --hint; lesson ($l.id) --solution")
         if $shown.exit_code != 0 or not ($shown.stdout | str contains $l.title) {
-            $failures = ($failures | append $"lesson ($l.id) les: ($shown.stderr)")
+            $failures = ($failures | append $"lesson ($l.id) lesson: ($shown.stderr)")
         }
     }
 
@@ -58,7 +58,7 @@ def main [] {
         ["json not text", "check 8 { open data/services.csv | where healthy == 'false' | select name owner }", "JSON"]
         ["csv not text", "check 9 { open data/requests.json }", "CSV"]
         ["unordered order-free", "check 6 { [[owner replicas]; [team-red 6] [team-blue 10] [team-green 4]] }", "Correct"]
-        ["unknown lesson", "les 99", "no lesson 99"]
+        ["unknown lesson", "lesson 99", "no lesson 99"]
         ["range is a list", "check 3 { 1..3 }", "Not yet"]
     ]
     for n in $negatives {
@@ -69,7 +69,7 @@ def main [] {
         }
     }
 
-    let progress = (do $run "les")
+    let progress = (do $run "lesson")
     if not ($progress.stdout | str contains $"($lessons | length) of ($lessons | length) done") {
         $failures = ($failures | append $"progress: ($progress.stdout)")
     }

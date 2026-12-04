@@ -25,9 +25,9 @@ The task brief named unkernel v0.2.0; by 2026-12-04 npm's latest was
 
 | Browser | Engine version | Result |
 | --- | --- | --- |
-| Chromium (Arch Linux package), headless | 158.0.8127.88 | boots, `les 1`, right and wrong `check` work; isolated and not |
+| Chromium (Arch Linux package), headless | 158.0.8127.88 | boots, `lesson 1`, right and wrong `check` work; isolated and not |
 | Firefox (Arch Linux package), headless over WebDriver BiDi | 161.0 | same |
-| Claude desktop app's built-in browser (Electron) | Chrome/156.0.8078.100 | boots; typed by hand: `les 1`, lesson rendering, `sh` spike |
+| Claude desktop app's built-in browser (Electron) | Chrome/156.0.8078.100 | boots; typed by hand: `lesson 1`, lesson rendering, `sh` spike |
 
 No console errors in any of the 20 measured runs.
 
@@ -52,7 +52,7 @@ since the module started): ghostty-web ready 21, kernel compiled 105,
 `createKernel()` resolved 138, nu spawned on its pty 412, nu's first
 output 747. Firefox 161 not isolated: 12, 95, 114, 348, 731.
 
-After the welcome text, `les 1` drew in about 60 ms (Chromium) and 85–105
+After the welcome text, `lesson 1` drew in about 60 ms (Chromium) and 85–105
 ms (Firefox, earlier 3-run measurement); a `check` that opens the CSV took
 180–186 ms in Chromium and 195–259 ms in Firefox, with one first-run
 outlier of 1416 ms in Firefox.
@@ -192,7 +192,7 @@ verified.
   clusters above 1 MiB.
 - In Node (unkernel's SDK, 2026-12-04): `createKernel()` with the image
   ~40–130 ms, `nu -c 'version'` ~0.5 s, interactive nu's welcome text
-  0.35 s after `spawn()`, `les 1` ~60 ms, a `check` ~110–170 ms.
+  0.35 s after `spawn()`, `lesson 1` ~60 ms, a `check` ~110–170 ms.
 
 ## Decisions and reasons
 
@@ -209,8 +209,11 @@ verified.
   for text and parse it first, so layout and whitespace do not matter.
   Ranges are normalised to lists. Answers run from `$HOME`, so `data/...`
   works after a `cd`.
-- **Course text in English** (Dirk, 2026-12-04); the command names `les`,
-  `check` and the file `lessen.nuon` stay as designed.
+- **Course text in English** (Dirk, 2026-12-04). The design's Dutch names
+  were renamed too (Dirk, 2026-12-04): the command `les` is now `lesson`
+  and `lessen.nuon` is `lessons.nuon`; `check` stays. Measurements above
+  that mention `lesson 1` were taken when the command was still called
+  `les`; only the name changed.
 - **A fictional dataset** (services and HTTP requests), so no lesson can go
   stale or be factually wrong.
 - **CSV booleans are strings** in Nushell 0.117 (`healthy: "true"`), and
