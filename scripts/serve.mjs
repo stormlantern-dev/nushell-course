@@ -16,9 +16,13 @@ const opt = (name, def) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : def;
 };
-const root = resolve(args.find((a, i) => !a.startsWith("--") && !(i > 0 && args[i - 1] === "--port")) ?? "dist");
+const root = resolve(args.find((a, i) => !a.startsWith("--") && !(i > 0 && ["--port", "--prefix"].includes(args[i - 1]))) ?? "dist");
 const port = Number(opt("--port", "8080"));
 const isolate = flag("--isolate");
+// --prefix /lessons/nushell: serve the site under that path (as the blog
+// will), and nothing outside it. Like a host without directory redirects,
+// /lessons/nushell (no slash) serves index.html too.
+const prefix = (opt("--prefix", "") ?? "").replace(/\/+$/, "");
 // --log: one JSON line per response on stdout (path, status, bytes sent),
 // so tests can count what a boot downloads, the worker's requests included.
 const log = flag("--log");
@@ -38,7 +42,15 @@ const types = {
 
 createServer((req, res) => {
   const url = new URL(req.url, "http://x");
-  let path = normalize(join(root, decodeURIComponent(url.pathname)));
+  let pathname = decodeURIComponent(url.pathname);
+  if (prefix) {
+    if (pathname !== prefix && !pathname.startsWith(prefix + "/")) {
+      logLine(req, 404, 0);
+      return void res.writeHead(404).end("not found (outside --prefix)");
+    }
+    pathname = pathname.slice(prefix.length) || "/";
+  }
+  let path = normalize(join(root, pathname));
   if (!path.startsWith(root)) return void res.writeHead(403).end();
   let st;
   try {
@@ -80,5 +92,5 @@ createServer((req, res) => {
   if (req.method === "HEAD") return void res.end();
   createReadStream(path).pipe(res);
 }).listen(port, () => {
-  console.log(`serving ${root} on http://localhost:${port}/${isolate ? " (cross-origin isolated)" : ""}`);
+  console.log(`serving ${root} on http://localhost:${port}${prefix}/${isolate ? " (cross-origin isolated)" : ""}`);
 });

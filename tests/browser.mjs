@@ -21,9 +21,13 @@ const exe = opt("--exe", which === "firefox" ? "/usr/bin/firefox" : "/usr/bin/ch
 const isolate = args.includes("--isolate");
 const runs = Number(opt("--runs", "3"));
 const query = opt("--query", "");
+// --base /lessons/nushell/: serve dist under that path and open it there
+// (with or without the trailing slash), as the blog will host it.
+const base = opt("--base", "/");
+const prefix = base.replace(/\/+$/, "");
 const port = 18000 + Math.floor(Math.random() * 1000);
 
-const server = spawn(process.execPath, ["scripts/serve.mjs", "dist", "--port", String(port), "--log", ...(isolate ? ["--isolate"] : [])], {
+const server = spawn(process.execPath, ["scripts/serve.mjs", "dist", "--port", String(port), "--log", ...(prefix ? ["--prefix", prefix] : []), ...(isolate ? ["--isolate"] : [])], {
   stdio: ["ignore", "pipe", "inherit"],
 });
 // The first line says the server is up; then one JSON line per response.
@@ -88,7 +92,7 @@ try {
     page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
     served = [];
     const t0 = Date.now();
-    await page.goto(`http://localhost:${port}/${query ? "?" + query : ""}`);
+    await page.goto(`http://localhost:${port}${base === "/" ? "/" : base}${query ? "?" + query : ""}`);
     await waitForText(page, "Welcome to the Nushell course!");
     const welcomeMs = Date.now() - t0;
 
@@ -141,6 +145,7 @@ try {
       const sum = (f) => res.reduce((a, r) => a + (f(r) || 0), 0);
       return {
         userAgent: navigator.userAgent,
+        finalUrl: location.pathname,
         crossOriginIsolated: globalThis.crossOriginIsolated,
         marks: window.__course.marks,
         worker: window.__course.worker,
@@ -151,6 +156,10 @@ try {
       };
     });
     if (i === 0) await page.screenshot({ path: `build/screenshot-${which}${isolate ? "-isolated" : ""}.png` });
+    // A 404 means a URL that does not resolve against the page (under
+    // --base: one that escapes the prefix).
+    const missing = served.filter((r) => r.status === 404);
+    if (missing.length) throw new Error(`404s: ${JSON.stringify(missing)}`);
     const byPath = {};
     for (const r of served) {
       byPath[r.path] ??= { requests: 0, bytes: 0 };
@@ -172,6 +181,8 @@ console.log(JSON.stringify({
   version,
   userAgent: r0.userAgent,
   isolate,
+  base,
+  finalUrl: r0.finalUrl,
   query,
   crossOriginIsolated: r0.crossOriginIsolated,
   worker: r0.worker,

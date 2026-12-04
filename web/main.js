@@ -18,6 +18,12 @@ const SHELL = params.get("shell") ?? "nu";
 const WORKER = params.get("worker") !== "0";
 const MEM = Number(params.get("mem") ?? 256);
 
+// index.html inserts this module from a script, so it may run before the
+// body is parsed.
+if (document.readyState === "loading") {
+  await new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true }));
+}
+
 const statusEl = document.getElementById("status");
 const status = (text, cls = "") => {
   statusEl.textContent = text;

@@ -118,6 +118,45 @@ Measured boot times with and without isolation are in NOTES.md. With
 COOP/COEP the kernel could use several CPUs; the course does not need
 them. The course needs no network inside the guest, so no Wisp proxy.
 
+The site works under any path: every URL the page, the worker and the SDK
+fetch is relative to the page, and the page adds the trailing slash when it
+is opened as `.../nushell` without one. Test it locally the way the blog
+serves it:
+
+```nu
+node scripts/serve.mjs dist --prefix /lessons/nushell    # http://localhost:8080/lessons/nushell/
+node tests/browser.mjs --base /lessons/nushell/
+node tests/browser.mjs --base /lessons/nushell
+```
+
+The largest file is the course image (about 18 MB), far below GitHub's
+100 MB per-file limit.
+
+### Releases, and how the blog uses them
+
+Pushing a tag `v*` runs [.github/workflows/release.yml](.github/workflows/release.yml):
+it tests the lessons, builds the image, boots it, builds the site, and
+attaches two files to the GitHub release of that tag:
+
+- `nushell-course-site.tar.gz`: the contents of `dist/` at the archive
+  root (`index.html`, `main.js`, `vendor/`, `distros/`, …)
+- `SHA256SUMS`: its SHA-256
+
+The blog ([stormlantern-dev/blog](https://github.com/stormlantern-dev/blog))
+serves the course at https://blog.stormlantern.nl/lessons/nushell/. Its
+deploy workflow pins a release tag and the archive's SHA-256, downloads the
+asset, checks it, and unpacks it into its own output:
+
+```sh
+curl -fsSLO https://github.com/stormlantern-dev/nushell-course/releases/download/v0.1.0/nushell-course-site.tar.gz
+echo "<sha256 from SHA256SUMS>  nushell-course-site.tar.gz" | sha256sum -c -
+mkdir -p dist/lessons/nushell
+tar -xzf nushell-course-site.tar.gz -C dist/lessons/nushell
+```
+
+(`sh`, because it runs in the blog's CI.) Updating the course on the blog
+means tagging a new release here and bumping the tag and hash there.
+
 ## License
 
 The course's own code and text: MIT ([LICENSE](LICENSE)). The site ships a

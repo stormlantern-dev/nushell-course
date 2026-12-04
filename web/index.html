@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Nushell course</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%231e1e2e%22/%3E%3Cpath d=%22M3 4l4 4-4 4%22 stroke=%22%23cba6f7%22 stroke-width=%222%22 fill=%22none%22/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./style.css">
   <script type="importmap">
     {
       "imports": {
@@ -14,7 +13,26 @@
       }
     }
   </script>
-  <script type="module" src="./main.js"></script>
+  <script>
+    // Every URL this page loads is relative to it, so the site works under
+    // any path (e.g. /lessons/nushell/). Opened as ".../nushell" without the
+    // slash, relative URLs would resolve one level up: add the slash and
+    // load nothing else. The stylesheet and the module are added here, not
+    // as tags, so that the browser's preload scanner cannot fetch them from
+    // the wrong place first.
+    if (!location.pathname.endsWith("/") && !location.pathname.endsWith(".html")) {
+      location.replace(location.pathname + "/" + location.search + location.hash);
+    } else {
+      const css = document.createElement("link");
+      css.rel = "stylesheet";
+      css.href = "./style.css";
+      document.head.append(css);
+      const main = document.createElement("script");
+      main.type = "module";
+      main.src = "./main.js";
+      document.head.append(main);
+    }
+  </script>
 </head>
 <body>
   <header>

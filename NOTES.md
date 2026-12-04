@@ -103,6 +103,28 @@ verified.
 - The guest needs no network, so no Wisp proxy. The page passes no `net`
   option, and unkernel's networking is off unless one is passed.
 
+## Hosting under a subpath (the blog: /lessons/nushell/)
+
+- Every URL the page fetches is relative to the page: the import map and
+  assets (`./…`), unkernel's kernel (resolved from its own module URL), its
+  workers (inlined as blob URLs), and the image (`new URL("./distros/…",
+  location.href)`). ghostty-web's wasm is inlined as a data URL; its
+  fallback `/ghostty-vt.wasm` is absolute but was never requested.
+- Opened without the trailing slash (`/lessons/nushell`), relative URLs
+  resolve one level up. The page adds the slash itself (`location.replace`)
+  and only then adds its stylesheet and module, so the preload scanner
+  cannot fetch them from the wrong place: before that change the server
+  logged 404s for `/lessons/style.css` and `/lessons/main.js`.
+- Verified 2026-12-04 with `scripts/serve.mjs --prefix /lessons/nushell`
+  (which, like a host without directory redirects, also answers the
+  no-slash path) and `tests/browser.mjs --base ...`, which fails on any
+  404: Chromium 158 at `/lessons/nushell/`, `/lessons/nushell` and `/`,
+  Firefox 161 at `/lessons/nushell`; all booted, ran the lesson checks and
+  the narrow-viewport check, with no 404s and no console errors.
+- Largest file in `dist/`: the course image, 17.6 MB, so far below GitHub's
+  100 MB per-file limit. The release archive (`tar | gzip -9` of `dist/`)
+  is 23.5 MB and byte-identical between two packings.
+
 ## Failure modes (what the user sees)
 
 - **No JSPI** (older browsers): the page calls unkernel's

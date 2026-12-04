@@ -1,0 +1,71 @@
+# On a pushed tag v*: build the course image and the static site, test the
+# lessons, and attach the site to the GitHub release of that tag as
+#   nushell-course-site.tar.gz   dist/'s contents at the archive root
+#   SHA256SUMS                   its SHA-256
+# The blog's deploy downloads a pinned release asset and unpacks it at
+# lessons/nushell/ (see README.md, "Hosting").
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create the release and upload its assets
+
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NU_VERSION: "0.117.0"
+      NU_SHA256: "2b808786d44af41170a29f8b9a15b5113bb6ea5dda9221098eca932f8a149924"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Nushell (pinned, the same version as the image)
+        run: |
+          curl -fsSL -o nu.tar.gz "https://github.com/nushell/nushell/releases/download/${NU_VERSION}/nu-${NU_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${NU_SHA256}  nu.tar.gz" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf nu.tar.gz -C "$HOME/.local/bin" --strip-components=1 "nu-${NU_VERSION}-x86_64-unknown-linux-musl/nu"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - run: npm ci
+
+      - name: Test the lessons
+        run: nu tests/lessons.nu
+
+      - name: Build the image (podman, preinstalled on the runner)
+        run: nu scripts/build-image.nu
+
+      - name: Boot the image and drive the course
+        run: node tests/guest.mjs
+
+      - name: Build the site
+        run: nu scripts/build-site.nu
+
+      - name: Pack dist/ (reproducible archive)
+        run: |
+          tar --sort=name --mtime='@1796342400' --owner=0 --group=0 --numeric-owner \
+            -C dist -cf - . | gzip -n -9 > nushell-course-site.tar.gz
+          sha256sum nushell-course-site.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          tar -tzvf nushell-course-site.tar.gz
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" nushell-course-site.tar.gz SHA256SUMS --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" nushell-course-site.tar.gz SHA256SUMS \
+              --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes "Static site of the Nushell course. Unpack nushell-course-site.tar.gz into any directory of a static host (e.g. the blog's lessons/nushell/); check it against SHA256SUMS."
+          fi
