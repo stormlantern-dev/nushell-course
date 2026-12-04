@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nushell-cursus</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "unkernel": "./vendor/unkernel/web.mjs",
+        "ghostty-web": "./vendor/ghostty-web/ghostty-web.js"
+      }
+    }
+  </script>
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <header>
+    <span class="title">Nushell-cursus</span>
+    <span id="status" class="status">laden…</span>
+  </header>
+  <main>
+    <div id="terminal"></div>
+    <div id="problem" hidden></div>
+  </main>
+</body>
+</html>

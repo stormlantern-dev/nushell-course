@@ -1,0 +1,158 @@
+// Boots the course: ghostty-web draws the terminal, unkernel runs Linux in
+// WebAssembly, and Nushell runs on a pty in that Linux.
+//
+// keypress → ghostty-web → pty.write() → unkernel (kernel worker) → nu
+// nu → pty.output → term.write() → ghostty-web renders
+//
+// URL parameters (for testing and measuring):
+//   ?distro=URL   image to boot (default: the course image)
+//   ?shell=sh     run a POSIX shell instead of nu (spike / debugging)
+//   ?worker=0     run the kernel on the page's thread instead of a worker
+//   ?mem=MiB      guest memory (default 256)
+import { init, Terminal, FitAddon } from "ghostty-web";
+import { checkSupport, createKernel } from "unkernel";
+
+const params = new URLSearchParams(location.search);
+const DISTRO = params.get("distro") ?? "./distros/course.erofs";
+const SHELL = params.get("shell") ?? "nu";
+const WORKER = params.get("worker") !== "0";
+const MEM = Number(params.get("mem") ?? 256);
+
+const statusEl = document.getElementById("status");
+const status = (text, cls = "") => {
+  statusEl.textContent = text;
+  statusEl.className = `status ${cls}`;
+};
+
+// Measured facts for the README/NOTES, readable from devtools or a test
+// driver as window.__course.
+const metrics = { t0: performance.now(), marks: {}, userAgent: navigator.userAgent };
+window.__course = metrics;
+const mark = (name) => {
+  metrics.marks[name] = Math.round(performance.now() - metrics.t0);
+};
+
+// Catppuccin Mocha (https://catppuccin.com/palette), MIT.
+const theme = {
+  background: "#1e1e2e",
+  foreground: "#cdd6f4",
+  cursor: "#f5e0dc",
+  cursorAccent: "#1e1e2e",
+  selectionBackground: "#585b70",
+  selectionForeground: "#cdd6f4",
+  black: "#45475a",
+  red: "#f38ba8",
+  green: "#a6e3a1",
+  yellow: "#f9e2af",
+  blue: "#89b4fa",
+  magenta: "#f5c2e7",
+  cyan: "#94e2d5",
+  white: "#bac2de",
+  brightBlack: "#585b70",
+  brightRed: "#f38ba8",
+  brightGreen: "#a6e3a1",
+  brightYellow: "#f9e2af",
+  brightBlue: "#89b4fa",
+  brightMagenta: "#f5c2e7",
+  brightCyan: "#94e2d5",
+  brightWhite: "#a6adc8",
+};
+
+function showProblem(title, lines) {
+  document.getElementById("terminal").hidden = true;
+  const el = document.getElementById("problem");
+  el.hidden = false;
+  el.innerHTML = `<h2></h2><ul></ul><p>Deze cursus draait Linux in je browser en heeft
+    <a href="https://github.com/WebAssembly/js-promise-integration">JSPI</a> nodig:
+    Chrome of Edge 137+, Firefox 153+ of Safari 27+.</p>`;
+  el.querySelector("h2").textContent = title;
+  const ul = el.querySelector("ul");
+  for (const line of lines) {
+    const li = document.createElement("li");
+    li.textContent = line;
+    ul.append(li);
+  }
+  status("niet ondersteund", "error");
+}
+
+async function main() {
+  const support = await checkSupport();
+  metrics.support = support;
+  if (!support.ok) {
+    showProblem("Je browser kan deze cursus niet draaien", support.problems ?? ["onbekende reden"]);
+    return;
+  }
+
+  await init();
+  mark("ghosttyReady");
+  const term = new Terminal({
+    theme,
+    fontSize: 15,
+    fontFamily: '"JetBrains Mono", "Fira Code", ui-monospace, Menlo, monospace',
+    cursorBlink: true,
+    scrollback: 5000,
+  });
+  const fit = new FitAddon();
+  term.loadAddon(fit);
+  term.open(document.getElementById("terminal"));
+  fit.fit();
+  term.focus();
+  term.write("\x1b[38;2;203;166;247mLinux opstarten in je browser…\x1b[0m\r\n");
+
+  status("kernel laden…");
+  const vm = await createKernel({
+    distro: new URL(DISTRO, location.href).href,
+    worker: WORKER,
+    memoryMiB: MEM,
+    onProgress: (p) => {
+      if (p.stage === "compiled") mark("kernelCompiled");
+    },
+  });
+  mark("kernelCreated");
+  metrics.worker = WORKER;
+  metrics.transport = vm.transport;
+  metrics.crossOriginIsolated = globalThis.crossOriginIsolated ?? false;
+  window.__vm = vm;
+
+  status(`${SHELL} starten…`);
+  const pty = await vm.spawn(SHELL, [], {
+    cols: term.cols,
+    rows: term.rows,
+    env: { TERM: "xterm-256color", COLORTERM: "truecolor", LANG: "C.UTF-8" },
+  });
+  mark("shellSpawned");
+
+  let first = true;
+  pty.output
+    .pipeTo(
+      new WritableStream({
+        write(chunk) {
+          if (first) {
+            first = false;
+            mark("firstOutput");
+            status(`${SHELL} draait`, "ok");
+          }
+          term.write(chunk);
+        },
+      }),
+    )
+    .catch((e) => console.error("pty output", e));
+
+  term.onData((data) => pty.write(data));
+  term.onResize(({ cols, rows }) => pty.resize(cols, rows));
+  new ResizeObserver(() => fit.fit()).observe(document.getElementById("terminal"));
+
+  pty.ended.then(
+    (end) => {
+      status(`${SHELL} is gestopt (${JSON.stringify(end)}); herlaad de pagina`, "error");
+      term.write("\r\n\x1b[31m[sessie beëindigd — herlaad de pagina]\x1b[0m\r\n");
+    },
+    (e) => status(`fout: ${e.message}`, "error"),
+  );
+}
+
+main().catch((e) => {
+  console.error(e);
+  status(`fout: ${e.message}`, "error");
+  metrics.error = String(e?.stack ?? e);
+});

@@ -1,0 +1,18 @@
+{
+  "name": "nushell-course",
+  "version": "0.1.0",
+  "description": "Interactive Nushell course that runs entirely in the browser (unkernel + ghostty-web)",
+  "scripts": {
+    "image": "nu scripts/build-image.nu",
+    "site": "nu scripts/build-site.nu",
+    "serve": "node scripts/serve.mjs dist",
+    "serve:isolated": "node scripts/serve.mjs dist --isolate"
+  },
+  "type": "module",
+  "dependencies": {
+    "ghostty-web": "0.4.0",
+    "unkernel": "0.3.0-261202-b033dc7"
+  },
+  "private": true,
+  "license": "MIT"
+}
