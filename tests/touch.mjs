@@ -54,6 +54,19 @@ try {
     return { visible: !b.hidden && getComputedStyle(b).display !== "none", buttons: b.querySelectorAll("button").length, h: b.getBoundingClientRect().height };
   });
   expect("key bar shown on a touch screen", bar.visible && bar.buttons > 8, JSON.stringify(bar));
+  // Every key in view and big enough to hit, on this phone and a 320 px one.
+  const keysInView = () => page.evaluate(() => {
+    const bs = [...document.querySelectorAll("#keys button")].map((b) => b.getBoundingClientRect());
+    return { inView: bs.every((r) => r.left >= 0 && r.right <= innerWidth + 0.5), narrowest: Math.round(Math.min(...bs.map((r) => r.width))) };
+  });
+  for (const width of [393, 320]) {
+    await page.setViewportSize({ width, height: 852 });
+    await page.waitForTimeout(300);
+    const k = await keysInView();
+    expect(`every key in view at ${width} px`, k.inView && k.narrowest >= 26, `narrowest ${k.narrowest} px`);
+  }
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.waitForTimeout(300);
 
   await page.evaluate(() => {
     window.__sent = [];

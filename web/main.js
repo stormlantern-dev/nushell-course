@@ -168,72 +168,102 @@ const theme = {
 };
 
 // Soft keyboards (Gboard and others on Android, in Chrome, Brave, ...) send
-// keydown with keyCode 229 ("Unidentified") and deliver the text only
-// through a `beforeinput` event. ghostty-web 0.4.0 ignores keyCode 229 and
-// cancels every beforeinput, so on Android nothing typed reached the shell.
-// This hands that text to the terminal as user input. Desktop keys never get
-// here: ghostty-web cancels their keydown, and a cancelled keydown fires no
-// beforeinput. Composition (an IME, or a keyboard composing a word) still
-// goes through ghostty-web's own compositionend handler, which sends the
-// finished word; here we only empty the hidden textarea afterwards, so the
-// next word does not start from the previous one.
+// keydown with keyCode 229 ("Unidentified") and deliver text through
+// `beforeinput`/`input` and composition events. ghostty-web 0.4.0 ignores
+// keyCode 229, cancels every beforeinput, and sends a composition's text
+// on compositionend, which breaks a keyboard's own editing: the keyboard
+// keeps its idea of the word being typed and, when a suggestion or
+// autocorrection is picked, sends only the difference. With the textarea
+// emptied after each letter, picking "length" after typing "lengg" gave
+// "lenggth" (reported 2026-12-04).
+//
+// So the hidden textarea is left to the keyboard, as in a normal text
+// field: it holds what was typed on the shell's line since the last reset,
+// and after every change the difference goes to the shell, as backspaces
+// (DEL) for what was removed and the new text. Replacements, suggestions,
+// autocorrect and compositions then all come out right, and a word being
+// composed shows in the terminal as it is typed. The textarea is emptied
+// (`reset`) whenever the shell's line may have changed in a way the
+// keyboard cannot know: Enter, a key handled by ghostty-web (desktop keys,
+// Tab, arrows), a key-bar key, paste. Desktop typing never reaches the
+// textarea: ghostty-web cancels its keydown, so no input follows.
 function installSoftKeyboardInput(term) {
   const el = term.element;
+  const ta = term.textarea;
   const send = (data) => term.input(data, true);
-  const empty = (target) => {
-    if (target && "value" in target) setTimeout(() => (target.value = ""), 0);
+  let shown = ""; // what the shell has of the textarea's text
+  let composing = false;
+  const chars = (s) => Array.from(s); // code points: the shell deletes those
+  const sync = () => {
+    const now = ta.value;
+    if (now === shown) return;
+    const a = chars(shown), b = chars(now);
+    let p = 0;
+    while (p < a.length && p < b.length && a[p] === b[p]) p++;
+    const out = "\x7f".repeat(a.length - p) + b.slice(p).join("");
+    shown = now;
+    if (out) send(out);
   };
-  el.addEventListener(
-    "beforeinput",
-    (e) => {
-      if (e.isComposing || e.inputType.startsWith("insertComposition")) return;
-      let data;
-      switch (e.inputType) {
-        case "insertText":
-          data = e.data;
-          break;
-        case "insertLineBreak":
-        case "insertParagraph":
-          data = "\r";
-          break;
-        case "deleteContentBackward":
-          data = "\x7f";
-          break;
-        case "deleteWordBackward":
-          data = "\x17";
-          break;
-        case "deleteContentForward":
-          data = "\x1b[3~";
-          break;
-        default:
-          // insertFromPaste goes through ghostty-web's paste handler;
-          // insertReplacementText (autocorrect) would replace text the
-          // empty textarea never held, so it is dropped.
-          return;
-      }
-      e.preventDefault();
-      if (data) send(data);
-      empty(e.target);
-    },
-    { capture: true },
-  );
-  el.addEventListener("compositionend", (e) => empty(e.target), { capture: true });
-  // Fallback for text that lands in the textarea without a beforeinput we
-  // could cancel (seen with Playwright's insertText in Firefox, which only
-  // fires `input`): send what arrived, then empty the textarea. Composition
-  // input is skipped: ghostty-web's compositionend handler sends that.
-  el.addEventListener(
-    "input",
-    (e) => {
-      if (e.isComposing || (e.inputType && e.inputType !== "insertText")) return;
-      const t = e.target;
-      if (t && "value" in t && t.value) {
-        send(t.value);
-        t.value = "";
-      }
-    },
-    { capture: true },
-  );
+  const reset = () => {
+    if (composing) return; // changing the value would cancel the composition
+    ta.value = "";
+    shown = "";
+  };
+  // Keep ghostty-web's own handlers away from text input: its beforeinput
+  // listener cancels the edit, its compositionend listener would send the
+  // composed text a second time. (Capture on the terminal element runs
+  // before both; stopping propagation does not cancel the edit itself.)
+  el.addEventListener("beforeinput", (e) => {
+    if (e.target !== ta) return;
+    e.stopPropagation();
+    switch (e.inputType) {
+      case "insertLineBreak":
+      case "insertParagraph":
+        e.preventDefault();
+        sync();
+        send("\r");
+        reset();
+        return;
+      case "deleteContentBackward":
+      case "deleteWordBackward":
+        // Nothing of the line is in the textarea (after a reset): the
+        // edit would change nothing, so send the key itself.
+        if (ta.selectionStart === 0 && ta.selectionEnd === 0) {
+          e.preventDefault();
+          send(e.inputType === "deleteWordBackward" ? "\x17" : "\x7f");
+        }
+        return;
+      case "insertFromPaste":
+      case "insertFromDrop":
+        e.preventDefault(); // ghostty-web's paste handler sends a paste
+        return;
+    }
+    // Everything else (insertText, insertReplacementText, composition,
+    // other deletions) edits the textarea; `input` sends the difference.
+  }, { capture: true });
+  el.addEventListener("input", (e) => {
+    if (e.target !== ta) return;
+    e.stopPropagation();
+    sync();
+  }, { capture: true });
+  for (const type of ["compositionstart", "compositionupdate", "compositionend"]) {
+    el.addEventListener(type, (e) => {
+      if (e.target !== ta) return;
+      e.stopPropagation();
+      composing = type !== "compositionend";
+      if (!composing) setTimeout(sync, 0); // some browsers fire input after compositionend
+    }, { capture: true });
+  }
+  // A key that ghostty-web handles itself (a hardware or desktop key, Enter
+  // or Backspace sent as a real key by some keyboards): the shell's line
+  // changes outside the textarea. Modifier keys alone change nothing.
+  el.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229 || composing) return;
+    if (["Shift", "Control", "Alt", "Meta", "CapsLock"].includes(e.key)) return;
+    reset();
+  }, { capture: true });
+  ta.addEventListener("paste", reset, { capture: true });
+  return { reset };
 }
 
 // Scrolling with a finger. ghostty-web 0.4.0 scrolls on wheel events only;
@@ -315,22 +345,26 @@ function installTouchScroll(term) {
 }
 
 // Keys a phone keyboard lacks or hides on a second page: a bar above the
-// soft keyboard (shown on touch screens, see style.css; ?keys=1 forces it).
+// soft keyboard (shown on touch screens, see style.css; ?keys=1 forces it),
+// two rows that share the screen's width, so every key is in view.
 // Buttons keep the focus where it is, so the keyboard stays open. Ctrl is
 // sticky: tap it, then a letter on the keyboard (or a button) sends Ctrl+it.
 const KEYS = [
-  { label: "Esc", send: "\x1b" },
-  { label: "Tab", send: "\t" },
-  { label: "Ctrl", ctrl: true },
-  { label: "^C", send: "\x03", title: "Ctrl+C: stop" },
-  { label: "←", send: "\x1b[D", repeat: true },
-  { label: "↑", send: "\x1b[A", repeat: true },
-  { label: "↓", send: "\x1b[B", repeat: true },
-  { label: "→", send: "\x1b[C", repeat: true },
-  ..."|${}()[]'\"~/-_.:=".split("").map((c) => ({ label: c, send: c })),
+  [
+    { label: "Esc", send: "\x1b" },
+    { label: "Tab", send: "\t" },
+    { label: "Ctrl", ctrl: true },
+    { label: "^C", send: "\x03", title: "Ctrl+C: stop" },
+    { label: "←", send: "\x1b[D", repeat: true },
+    { label: "↑", send: "\x1b[A", repeat: true },
+    { label: "↓", send: "\x1b[B", repeat: true },
+    { label: "→", send: "\x1b[C", repeat: true },
+  ],
+  // What Gboard and most phone keyboards hide past their first symbol page.
+  "|${}()[]'\"".split("").map((c) => ({ label: c, send: c })),
 ];
 
-function installKeyBar(term, bar) {
+function installKeyBar(term, bar, softKeyboard) {
   let ctrl = false;
   const ctrlButton = () => bar.querySelector("[data-ctrl]");
   const setCtrl = (on) => {
@@ -342,37 +376,44 @@ function installKeyBar(term, bar) {
   const apply = (data) => {
     if (!ctrl || !data || data[0] === "\x1b") return data;
     setCtrl(false);
+    softKeyboard.reset(); // the shell gets a control key, not the letter the textarea holds
     const c = data[0];
     const code = c === " " || c === "@" ? 0 : /[a-z[\\\]^_]/i.test(c) ? c.toUpperCase().charCodeAt(0) & 0x1f : c === "?" ? 0x7f : null;
     return code === null ? data : String.fromCharCode(code) + data.slice(1);
   };
-  for (const k of KEYS) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = k.label;
-    b.tabIndex = -1;
-    if (k.title) b.title = k.title;
-    if (k.ctrl) {
-      b.dataset.ctrl = "";
-      b.setAttribute("aria-pressed", "false");
-    }
-    let timer = 0;
-    const stop = () => {
-      clearTimeout(timer);
-      timer = 0;
-    };
-    b.addEventListener("pointerdown", (e) => {
-      e.preventDefault(); // keep the focus (and the soft keyboard) in the terminal
-      if (k.ctrl) return setCtrl(!ctrl);
-      term.input(k.send, true); // onData applies a pending Ctrl
-      if (k.repeat) {
-        const again = (ms) => (timer = setTimeout(() => (term.input(k.send, true), again(60)), ms));
-        again(400);
+  for (const keys of KEYS) {
+    const row = document.createElement("div");
+    row.className = "row";
+    bar.append(row);
+    for (const k of keys) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = k.label;
+      b.tabIndex = -1;
+      if (k.title) b.title = k.title;
+      if (k.ctrl) {
+        b.dataset.ctrl = "";
+        b.setAttribute("aria-pressed", "false");
       }
-    });
-    for (const ev of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(ev, stop);
-    b.addEventListener("click", (e) => e.preventDefault());
-    bar.append(b);
+      let timer = 0;
+      const stop = () => {
+        clearTimeout(timer);
+        timer = 0;
+      };
+      b.addEventListener("pointerdown", (e) => {
+        e.preventDefault(); // keep the focus (and the soft keyboard) in the terminal
+        if (k.ctrl) return setCtrl(!ctrl);
+        softKeyboard.reset(); // Tab, arrows, ^C: the line changes outside the textarea
+        term.input(k.send, true); // onData applies a pending Ctrl
+        if (k.repeat) {
+          const again = (ms) => (timer = setTimeout(() => (term.input(k.send, true), again(60)), ms));
+          again(400);
+        }
+      });
+      for (const ev of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(ev, stop);
+      b.addEventListener("click", (e) => e.preventDefault());
+      row.append(b);
+    }
   }
   bar.hidden = false;
   return { apply };
@@ -455,10 +496,10 @@ async function main() {
   // "running in y|ur browser" after narrowing the window. Without the
   // overlay, scrolling with the wheel or touch still works.
   term.renderer.renderScrollbar = () => {};
-  installSoftKeyboardInput(term);
+  const softKeyboard = installSoftKeyboardInput(term);
   installTouchScroll(term);
   const bar = document.getElementById("keys");
-  const keys = params.get("keys") === "1" || matchMedia("(pointer: coarse)").matches ? installKeyBar(term, bar) : null;
+  const keys = params.get("keys") === "1" || matchMedia("(pointer: coarse)").matches ? installKeyBar(term, bar, softKeyboard) : null;
   if (params.get("keys") === "1") bar.classList.add("forced");
   fit.fit();
   term.focus();

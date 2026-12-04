@@ -341,18 +341,27 @@ round trip per file open (not measured for the course's few files).
   do exactly this** (reported 2026-12-04: no typing in Brave on Android,
   while an iPhone worked): Gboard sends keydown with keyCode 229
   ("Unidentified"), which ghostty-web ignores, and the text only in a
-  `beforeinput`, which it cancels. Fixed in `web/main.js`
-  (`installSoftKeyboardInput`): a capturing `beforeinput` listener sends
-  insertText, line breaks, backspace, delete-word and forward-delete to the
-  shell as typed input; composition stays with ghostty-web's
-  `compositionend` handler; autocorrect replacements are dropped (the
-  hidden textarea holds no text to replace). `tests/soft-keyboard.mjs`
-  replays the Android event sequence and checks that desktop keys and IME
-  composition are not doubled: all pass in Chromium 158 (mobile emulation)
-  and Firefox 161. *Not yet verified on a real Android phone.* Known
-  limitation: while a keyboard composes a word (suggestion bar), the word
-  appears in the terminal only when it is committed (space, enter or
-  picking a suggestion).
+  `beforeinput`, which it cancels. First fix (v0.1.4): a capturing
+  `beforeinput` listener sent the text and emptied the hidden textarea
+  after each letter. Typing then worked on a real Android phone, but the
+  keyboard's own edits did not (reported 2026-12-04): Gboard keeps its own
+  copy of the word and, when a suggestion is picked, sends only the
+  difference, so "lengg" + suggestion "length" became "lenggth".
+  Now (`installSoftKeyboardInput`) the textarea is left to the keyboard as
+  a normal text field: it holds what was typed on the shell's line since
+  the last reset, and after each `input` the difference goes to the shell
+  as DELs plus the new text (by code point, from the common prefix).
+  ghostty-web's own beforeinput and composition handlers are kept out
+  (stopPropagation in the capture phase, which does not cancel the edit).
+  The textarea is emptied whenever the line changes outside it: Enter, any
+  key ghostty-web handles itself (desktop keys, real Enter/Backspace keys),
+  key-bar keys, paste. Backspace on an empty field is sent as a key. A word
+  being composed now shows as it is typed. `tests/soft-keyboard.mjs` drives
+  the keyboard's edits with trusted CDP IME events (`imeSetComposition`
+  with a replacement range, then `insertText`), including the reported
+  case: v0.1.5 fails it ("lengglength"), the new code passes, in Chromium
+  158; Firefox 161 passes the cases it can drive (no CDP).
+  *Picking suggestions not yet verified on a real phone.*
 - Scrollbar bug (found 2026-12-04, worked around in `web/main.js`):
   ghostty-web 0.4.0 draws its scrollbar inside the text area. It first
   fills a 14 px strip at the canvas's right edge with the background, which
@@ -384,9 +393,12 @@ round trip per file open (not measured for the course's few files).
   swipe into scrollback movement (momentum after release; arrow keys in the
   alternate screen, like the wheel); a touch under 8 px stays a tap, which
   focuses the terminal. `#terminal` has `touch-action: none`.
-- Key bar: on `(pointer: coarse)` screens (or `?keys=1`) a row of Esc,
-  Tab, sticky Ctrl, ^C, arrows and the symbols a phone keyboard hides
-  (`| $ { } ( ) [ ]` ...). Buttons cancel `pointerdown`, so the textarea
+- Key bar: on `(pointer: coarse)` screens (or `?keys=1`) two rows that
+  share the screen's width: Esc, Tab, sticky Ctrl, ^C, arrows; and
+  `| $ { } ( ) [ ] ' "`, which phone keyboards hide past their first
+  symbol page. (v0.1.5 had one scrolling row; on a phone the keys on the
+  right were cut off, reported 2026-12-04. `tests/touch.mjs` now checks
+  every key is in view at 393 and 320 px.) Buttons cancel `pointerdown`, so the textarea
   keeps the focus and the soft keyboard stays open; the viewport's
   `interactive-widget=resizes-content` puts the bar right above the
   keyboard (Chrome on Android; Safari ignores it). Ctrl applies to the next
