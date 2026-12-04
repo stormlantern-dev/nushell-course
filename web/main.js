@@ -95,6 +95,14 @@ async function main() {
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.open(document.getElementById("terminal"));
+  // ghostty-web 0.4.0 draws its scrollbar *inside* the text area: it first
+  // fills a 14 px strip at the canvas's right edge with the background,
+  // which erases the last column of text, and when the bar fades those rows
+  // are not redrawn. The scrollbar shows whenever the view scrolls (output,
+  // a resize's reflow), so characters at the right edge vanished, e.g.
+  // "running in y|ur browser" after narrowing the window. Without the
+  // overlay, scrolling with the wheel or touch still works.
+  term.renderer.renderScrollbar = () => {};
   fit.fit();
   term.focus();
   term.write("\x1b[38;2;203;166;247mBooting Linux in your browser…\x1b[0m\r\n");

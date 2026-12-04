@@ -148,6 +148,20 @@ verified.
   a keydown, is dropped: Claude's in-app browser "type text" action (CDP
   insertText) typed nothing, while key presses worked. Some phone keyboards
   may send text that way; *not verified on a phone*.
+- Scrollbar bug (found 2026-12-04, worked around in `web/main.js`):
+  ghostty-web 0.4.0 draws its scrollbar inside the text area. It first
+  fills a 14 px strip at the canvas's right edge with the background, which
+  erases the last column of text (cells are 10 px wide), and the rows under
+  it are not redrawn when the bar fades. The bar shows whenever the view
+  scrolls, including the reflow after a resize, so text at the right edge
+  vanished: loaded wide and narrowed to 390 px, the welcome read
+  "running in y|ur browser" and "as its she|l.". The terminal's buffer and
+  the guest pty (36 columns, checked with `stty size`) were right all along;
+  only the drawing was wrong. The page now replaces `renderScrollbar` with
+  a no-op (wheel and touch scrolling still work, there is just no bar).
+  `tests/browser.mjs` narrows the viewport to 390x844 after boot and checks
+  the pixels of every non-blank last-column cell: without the workaround it
+  failed (blank "m" and "y"), with it it passes, in Chromium 158.
 - Box-drawing characters are drawn from the font, so Nushell's table
   borders show small gaps between lines at the default line height.
 

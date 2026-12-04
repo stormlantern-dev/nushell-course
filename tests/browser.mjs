@@ -109,6 +109,32 @@ try {
     await page.keyboard.type("check 2 { open data/services.csv | select name }\n");
     await waitForText(page, "Not yet.");
 
+    // Narrow the viewport to phone width after boot: the reflowed text must
+    // keep its last column on screen (ghostty-web's scrollbar used to erase
+    // it). Look at the pixels of the last cell of every row that has a
+    // character there, once the scrollbar would have faded (1.5 s).
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(2500);
+    const narrow = await page.evaluate(() => {
+      const t = window.__term, r = t.renderer, c = r.getCanvas(), m = r.getMetrics();
+      const ctx = c.getContext("2d"), dpr = r.devicePixelRatio, bad = [];
+      let checked = 0;
+      for (let y = 0; y < t.rows; y++) {
+        const cell = t.wasmTerm.getLine(y)?.[t.cols - 1];
+        if (!cell || !cell.codepoint || cell.codepoint === 32) continue;
+        checked++;
+        const px = ctx.getImageData(Math.floor((t.cols - 1) * m.width * dpr), Math.floor(y * m.height * dpr), Math.ceil(m.width * dpr), Math.ceil(m.height * dpr)).data;
+        const bg = [px[0], px[1], px[2]];
+        let ink = false;
+        for (let i = 0; i < px.length; i += 4) if (Math.abs(px[i] - 0x1e) + Math.abs(px[i + 1] - 0x1e) + Math.abs(px[i + 2] - 0x2e) > 60) { ink = true; break; }
+        if (!ink) bad.push({ y, char: String.fromCodePoint(cell.codepoint) });
+      }
+      return { cols: t.cols, checked, blankLastColumn: bad };
+    });
+    if (narrow.checked === 0 || narrow.blankLastColumn.length) throw new Error(`narrow viewport: last column not drawn: ${JSON.stringify(narrow)}`);
+    const guestSize = (await page.evaluate(() => window.__vm.exec("stty", ["-F", "/dev/pts/0", "size"]))).stdout.trim();
+    if (guestSize !== `${(await page.evaluate(() => window.__term.rows))} ${narrow.cols}`) throw new Error(`guest pty size ${guestSize} does not match the terminal`);
+
     const info = await page.evaluate(() => {
       const res = performance.getEntriesByType("resource");
       const nav = performance.getEntriesByType("navigation")[0];
@@ -131,7 +157,7 @@ try {
       byPath[r.path].requests++;
       byPath[r.path].bytes += r.bytes;
     }
-    results.push({ welcomeMs, lesMs, checkMs, consoleErrors, servedBytes: served.reduce((a, r) => a + r.bytes, 0), served: byPath, ...info });
+    results.push({ narrow, guestSize, welcomeMs, lesMs, checkMs, consoleErrors, servedBytes: served.reduce((a, r) => a + r.bytes, 0), served: byPath, ...info });
     await context.close();
   }
 } finally {
@@ -158,5 +184,6 @@ console.log(JSON.stringify({
   checkMs: results.map((r) => r.checkMs),
   servedBytes: r0.servedBytes,
   served: r0.served,
+  narrow: r0.narrow,
   consoleErrors: results.flatMap((r) => r.consoleErrors),
 }, null, 2));
