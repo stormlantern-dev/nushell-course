@@ -236,6 +236,169 @@ function installSoftKeyboardInput(term) {
   );
 }
 
+// Scrolling with a finger. ghostty-web 0.4.0 scrolls on wheel events only;
+// on a touch screen a swipe did nothing (and a tap at its end focused the
+// terminal, opening the keyboard). Here a vertical swipe moves the view
+// through the scrollback, with momentum after the finger lifts; in the
+// alternate screen (a full-screen program) it sends arrow keys, as the
+// wheel does. A touch that moves less than SLOP stays a tap.
+function installTouchScroll(term) {
+  const el = term.element;
+  const SLOP = 8; // px before a touch counts as a swipe
+  const lineHeight = () => term.renderer?.getMetrics()?.height || 20;
+  let startY = 0, lastY = 0, lastT = 0, velocity = 0, carry = 0, swiping = false, momentum = 0;
+
+  // Move by `px` pixels of finger travel (positive: finger moved down, so
+  // older lines come into view).
+  const scrollBy = (px) => {
+    carry += px / lineHeight();
+    const lines = carry > 0 ? Math.floor(carry) : Math.ceil(carry);
+    if (!lines) return true;
+    carry -= lines;
+    if (term.wasmTerm?.isAlternateScreen()) {
+      const key = lines > 0 ? "\x1b[A" : "\x1b[B";
+      for (let i = 0; i < Math.min(Math.abs(lines), 5); i++) term.input(key, true);
+      return true;
+    }
+    const before = term.viewportY;
+    term.scrollLines(-lines);
+    return term.viewportY !== before; // false at either end
+  };
+  const stopMomentum = () => {
+    if (momentum) cancelAnimationFrame(momentum);
+    momentum = 0;
+  };
+
+  el.addEventListener("touchstart", (e) => {
+    stopMomentum();
+    if (e.touches.length !== 1) return;
+    startY = lastY = e.touches[0].clientY;
+    lastT = performance.now();
+    velocity = carry = 0;
+    swiping = false;
+  }, { passive: true, capture: true });
+
+  el.addEventListener("touchmove", (e) => {
+    if (e.touches.length !== 1) return;
+    const y = e.touches[0].clientY, t = performance.now();
+    if (!swiping && Math.abs(y - startY) < SLOP) return;
+    if (!swiping) {
+      swiping = true;
+      lastY = startY + Math.sign(y - startY) * SLOP;
+    }
+    e.preventDefault(); // no page bounce or pull-to-refresh
+    const dy = y - lastY, dt = Math.max(1, t - lastT);
+    velocity = 0.8 * (dy / dt) + 0.2 * velocity; // px per ms, smoothed
+    lastY = y;
+    lastT = t;
+    scrollBy(dy);
+  }, { passive: false, capture: true });
+
+  el.addEventListener("touchend", (e) => {
+    if (!swiping) return; // a tap: ghostty-web focuses the terminal
+    // A swipe is not a tap: keep the keyboard as it was.
+    e.preventDefault();
+    e.stopPropagation();
+    swiping = false;
+    if (performance.now() - lastT > 80 || Math.abs(velocity) < 0.2) return;
+    let prev = performance.now();
+    const step = (now) => {
+      const dt = now - prev;
+      prev = now;
+      velocity *= Math.pow(0.995, dt); // ~ -0.5% per ms
+      if (Math.abs(velocity) < 0.05 || !scrollBy(velocity * dt)) return (momentum = 0);
+      momentum = requestAnimationFrame(step);
+    };
+    momentum = requestAnimationFrame(step);
+  }, { capture: true });
+  el.addEventListener("touchcancel", () => (swiping = false), { capture: true });
+}
+
+// Keys a phone keyboard lacks or hides on a second page: a bar above the
+// soft keyboard (shown on touch screens, see style.css; ?keys=1 forces it).
+// Buttons keep the focus where it is, so the keyboard stays open. Ctrl is
+// sticky: tap it, then a letter on the keyboard (or a button) sends Ctrl+it.
+const KEYS = [
+  { label: "Esc", send: "\x1b" },
+  { label: "Tab", send: "\t" },
+  { label: "Ctrl", ctrl: true },
+  { label: "^C", send: "\x03", title: "Ctrl+C: stop" },
+  { label: "←", send: "\x1b[D", repeat: true },
+  { label: "↑", send: "\x1b[A", repeat: true },
+  { label: "↓", send: "\x1b[B", repeat: true },
+  { label: "→", send: "\x1b[C", repeat: true },
+  ..."|${}()[]'\"~/-_.:=".split("").map((c) => ({ label: c, send: c })),
+];
+
+function installKeyBar(term, bar) {
+  let ctrl = false;
+  const ctrlButton = () => bar.querySelector("[data-ctrl]");
+  const setCtrl = (on) => {
+    ctrl = on;
+    ctrlButton()?.setAttribute("aria-pressed", String(on));
+  };
+  // Ctrl+<first character> of the next typed text; escape sequences (keys,
+  // and the terminal's own replies) pass unchanged and keep Ctrl armed.
+  const apply = (data) => {
+    if (!ctrl || !data || data[0] === "\x1b") return data;
+    setCtrl(false);
+    const c = data[0];
+    const code = c === " " || c === "@" ? 0 : /[a-z[\\\]^_]/i.test(c) ? c.toUpperCase().charCodeAt(0) & 0x1f : c === "?" ? 0x7f : null;
+    return code === null ? data : String.fromCharCode(code) + data.slice(1);
+  };
+  for (const k of KEYS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = k.label;
+    b.tabIndex = -1;
+    if (k.title) b.title = k.title;
+    if (k.ctrl) {
+      b.dataset.ctrl = "";
+      b.setAttribute("aria-pressed", "false");
+    }
+    let timer = 0;
+    const stop = () => {
+      clearTimeout(timer);
+      timer = 0;
+    };
+    b.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); // keep the focus (and the soft keyboard) in the terminal
+      if (k.ctrl) return setCtrl(!ctrl);
+      term.input(k.send, true); // onData applies a pending Ctrl
+      if (k.repeat) {
+        const again = (ms) => (timer = setTimeout(() => (term.input(k.send, true), again(60)), ms));
+        again(400);
+      }
+    });
+    for (const ev of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(ev, stop);
+    b.addEventListener("click", (e) => e.preventDefault());
+    bar.append(b);
+  }
+  bar.hidden = false;
+  return { apply };
+}
+
+// Fit the terminal to its box once the box stops changing size. The
+// FitAddon's own fit() ignores calls for 50 ms after each resize, so during
+// a window drag the last size could be dropped and the terminal stayed at
+// an old width; and resizing on every frame of a drag reflowed the whole
+// scrollback and sent the shell a SIGWINCH each time. Here a resize waits
+// until the size has held for RESIZE_SETTLE_MS, then applies it directly.
+const RESIZE_SETTLE_MS = 80;
+function installFit(term, fit, box) {
+  let timer = 0;
+  const apply = () => {
+    timer = 0;
+    const d = fit.proposeDimensions();
+    if (d && (d.cols !== term.cols || d.rows !== term.rows)) term.resize(d.cols, d.rows);
+  };
+  new ResizeObserver(() => {
+    clearTimeout(timer);
+    timer = setTimeout(apply, RESIZE_SETTLE_MS);
+  }).observe(box);
+  apply();
+}
+
 function showProblem(title, lines) {
   document.getElementById("terminal").hidden = true;
   const el = document.getElementById("problem");
@@ -293,6 +456,10 @@ async function main() {
   // overlay, scrolling with the wheel or touch still works.
   term.renderer.renderScrollbar = () => {};
   installSoftKeyboardInput(term);
+  installTouchScroll(term);
+  const bar = document.getElementById("keys");
+  const keys = params.get("keys") === "1" || matchMedia("(pointer: coarse)").matches ? installKeyBar(term, bar) : null;
+  if (params.get("keys") === "1") bar.classList.add("forced");
   fit.fit();
   term.focus();
   term.write("\x1b[38;2;203;166;247mBooting Linux in your browser…\x1b[0m\r\n");
@@ -354,9 +521,9 @@ async function main() {
     )
     .catch((e) => console.error("pty output", e));
 
-  term.onData((data) => pty.write(data));
+  term.onData((data) => pty.write(keys ? keys.apply(data) : data));
   term.onResize(({ cols, rows }) => pty.resize(cols, rows));
-  new ResizeObserver(() => fit.fit()).observe(document.getElementById("terminal"));
+  installFit(term, fit, document.getElementById("terminal"));
 
   pty.ended.then(
     (end) => {

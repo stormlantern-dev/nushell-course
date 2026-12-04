@@ -367,6 +367,33 @@ round trip per file open (not measured for the course's few files).
   `tests/browser.mjs` narrows the viewport to 390x844 after boot and checks
   the pixels of every non-blank last-column cell: without the workaround it
   failed (blank "m" and "y"), with it it passes, in Chromium 158.
+- Resize (reported 2026-12-04: "the tab can crash when you resize the
+  window"). *The crash was not reproduced*: headless Chromium 158 and
+  Firefox 161, 150 resizes (down to 60x60 px) with 1500 lines streaming,
+  and 1200 drag-like resizes at DPR 2 with 3000 lines of scrollback: no
+  crash, no page error, and no growth (ghostty wasm memory 7.4 → 7.6 MiB,
+  JS heap flat). What was found: the FitAddon's `fit()` ignores every call
+  for 50 ms after a resize, so the last size of a drag could be dropped
+  (terminal left at 41 columns in a box with room for 97), and each frame
+  of a drag reflowed the scrollback and sent nu a SIGWINCH. `installFit`
+  now waits until the size has held for 80 ms and applies it directly.
+  `tests/resize.mjs` checks both browsers. If the crash comes back, the
+  reporter's browser, OS and device are what is missing.
+- Touch (reported 2026-12-04: no scrolling with a finger). ghostty-web
+  0.4.0 scrolls on wheel events only. `installTouchScroll` turns a vertical
+  swipe into scrollback movement (momentum after release; arrow keys in the
+  alternate screen, like the wheel); a touch under 8 px stays a tap, which
+  focuses the terminal. `#terminal` has `touch-action: none`.
+- Key bar: on `(pointer: coarse)` screens (or `?keys=1`) a row of Esc,
+  Tab, sticky Ctrl, ^C, arrows and the symbols a phone keyboard hides
+  (`| $ { } ( ) [ ]` ...). Buttons cancel `pointerdown`, so the textarea
+  keeps the focus and the soft keyboard stays open; the viewport's
+  `interactive-widget=resizes-content` puts the bar right above the
+  keyboard (Chrome on Android; Safari ignores it). Ctrl applies to the next
+  input on its way to the pty, so it works for soft-keyboard text too.
+  `tests/touch.mjs` (Chromium mobile emulation, CDP touch events) checks
+  swipe, momentum, tap, every kind of key, and Ctrl+c stopping `sleep`.
+  *Not yet verified on a real phone.*
 - Box-drawing characters are drawn from the font, so Nushell's table
   borders show small gaps between lines at the default line height.
 

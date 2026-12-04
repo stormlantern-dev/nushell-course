@@ -66,7 +66,7 @@ headers (see Hosting).
 
 Page parameters, for testing: `?shell=sh` (a POSIX shell instead of nu),
 `?worker=0` (kernel on the page's thread), `?mem=512` (guest MiB),
-`?distro=URL` (another image).
+`?distro=URL` (another image), `?keys=1` (the touch key bar on any screen).
 
 ## Tests
 
@@ -78,6 +78,8 @@ node tests/browser.mjs --browser firefox --isolate
 node tests/deploy.mjs --a <old site> --b <new site>   # a deploy while the old one is cached
 node tests/screenshots.mjs --label now      # build/look-now-*.png, desktop and 390 px
 node tests/render-check.mjs                  # what the terminal draws: build/render-now.png
+node tests/resize.mjs [--browser firefox]    # resizing (also during output) keeps the terminal alive and fitted
+node tests/touch.mjs                         # swipe scrolling and the key bar, mobile emulation
 ```
 
 `tests/browser.mjs` uses the system's `/usr/bin/chromium` or
