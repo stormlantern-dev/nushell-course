@@ -141,6 +141,62 @@ verified.
   So a cache hit gives the image a build would.
 - Not yet verified: a real cache hit in CI (needs a push).
 
+## Research: course content apart from the image (2026-12-04, not built)
+
+Goal: a base image (Alpine + Nushell, changes only with its pins) and a
+small course bundle (trainer, lessons, config, data) that changes often,
+so a returning visitor does not download the image again after a lesson
+update. Sources: unkernel 0.3.0's README and type declarations
+(`node_modules/unkernel/dist/*.d.mts`), and tests in a scratch page.
+
+| Option in unkernel 0.3.0 | Works? | Evidence |
+| --- | --- | --- |
+| `mounts` (host file system over 9p on vsock; plain object tree or `MemoryFs`) | **yes** | Scratch page, Chromium 158, worker mode, not cross-origin isolated: a 27.6 kB JSON bundle turned into an object tree and mounted read-only at `/opt/course`; `mount` shows `kw9p:fs1 on /opt/course type 9p (ro,…)`; the course user reads it; `check 1` passes when run from the mounted trainer and data; writes fail; `createKernel` resolved in 178 ms with the mount in place |
+| Writing files after boot (`vm.exec("sh", ["-c", "cat > f"], { input })`) | yes | used for the Kitty graphics test; files land in the in-memory overlay; needs one exec per file (or a tar), before nu is spawned |
+| A second block device (`disks`, e.g. `{ kind: "http", url }`) | possible, not tried | `CreateKernelOptions.disks` takes HTTP disks; the guest must mount it as root (`vm.exec(..., { user: "root" })`), and the bundle would need its own file system image build: more moving parts than `mounts` |
+| Another initramfs (`initrd`) | no | the bundled initramfs is unkernel's base system that boots the distro (`initrd` doc: "Default: the one bundled into the kernel"); replacing it replaces the base |
+| Kernel command line / environment | no (for files) | `cmdline` and spawn `env` carry short strings, not tens of kB of files |
+| Distro as bytes or a `BlockDevice` | possible, not tried | `DistroSource = string \| URL \| DiskSpec \| BlockDevice`; would let the page feed the image from its own cache, but in worker mode disks are passed as specs the worker builds |
+
+**How GitHub Pages caches** (blog.stormlantern.nl, measured 2026-12-04
+with curl): every file gets `Cache-Control: max-age=600`; the ETag is
+`"<mtime hex>-<size hex>"` (e.g. `6b129628-10d8000`: mtime 2026-12-04
+10:30:00, the deploy time, not the archive's fixed mtime); a request with
+`If-None-Match` gets `304`; Range requests get `206`; `unkernel.wasm` is
+sent gzipped (4,888,508 bytes). Inferred, to be confirmed after the next
+blog deploy: since the ETag is the deploy time, every redeploy changes
+every ETag, unchanged files included. A lesson update needs a blog deploy
+(a new pin), so after it a returning visitor re-downloads every file whose
+10-minute cache expired, whatever its name. A content-hashed name alone
+buys nothing on Pages: the HTTP cache still expires after 600 s and
+revalidates by ETag.
+
+**Bytes for a returning visitor after a lesson-only update** (gzip where
+Pages compresses; image and kernel are what the release ships):
+
+| Setup | Downloaded | Notes |
+| --- | --- | --- |
+| Today (one image) | about 24 MB | image 17.9 MB (incl. a 256 KiB head read), kernel 4.9 MB, JS 0.7 MB, fonts 0.44 MB |
+| Split, Pages HTTP cache only | about 24 MB | the redeploy changes all ETags (inferred), so nothing revalidates to 304 |
+| Split, plus an app-level cache of hashed files (a Service Worker serving image, kernel, vendored JS and fonts cache-first from Cache Storage, with Range support) | about 15 kB | page, `main.js`, CSS and the 8.8 kB gzipped bundle |
+
+**Recommendation:** base image plus a course bundle mounted with
+`mounts` (it works today, read-only, no guest changes beyond a stub
+`config.nu` that sources `/opt/course/config.nu` and a `~/data` symlink),
+and a Service Worker that caches content-hashed files forever. The split
+alone gains nothing on Pages; the Service Worker is what turns the hashed
+names into a saving.
+
+**Risks:** whether unkernel's workers (created from blob URLs) have their
+fetches intercepted by the page's Service Worker is not verified, and the
+image is read with Range requests, which the Service Worker must answer
+from the cached file. A broken or stale Service Worker can pin visitors to
+an old version (needs a versioned cache and a clear update path). The
+bundle must match the base (Nushell version): carry the base image's hash
+in the bundle's manifest and refuse a mismatch. The 9p mount reuses
+metadata for up to 1 s (read-only here, so harmless). Mounts add a vsock
+round trip per file open (not measured for the course's few files).
+
 ## Failure modes (what the user sees)
 
 - **No JSPI** (older browsers): the page calls unkernel's
