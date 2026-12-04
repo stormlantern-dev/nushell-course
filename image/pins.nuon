@@ -26,6 +26,11 @@
     image: "docker.io/library/debian:trixie-slim@sha256:7378260c0a098d27ac206225db5e7d92b8c7c84ea7afccc86eeb513756bbd392"
     packages: ["erofs-utils=1.8.6-1", "binutils-aarch64-linux-gnu=2.44-3"]
   }
+  # mkfs.erofs compression. Measured on 2026-12-04 (image size, build time):
+  #   zstd level 15, 1 MiB clusters: 19.9 MB, 1:20
+  #   zstd level 22, 1 MiB clusters: 17.6 MB, 3:36 (nu -c in the guest: same)
+  # 1 MiB is mkfs.erofs's largest cluster ("unsupported pclustersize" above).
+  erofs_opts: ["-zzstd,level=22", "-C1048576", "-Efragments,dedupe"]
   # Fixed for reproducible images: every file's mtime and the build time.
   # 2026-12-04T00:00:00Z.
   source_date_epoch: 1796342400

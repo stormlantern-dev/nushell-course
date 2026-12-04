@@ -1,0 +1,204 @@
+# Notes: what was measured and verified
+
+Facts for the README and the blog posts. Every number here was measured on
+the date given, on the setup described; nothing is estimated unless it
+says so. Where something was *not* verified, it says that too.
+
+Measuring machine: x86-64 Linux (CachyOS, kernel 7.3), local server
+(`scripts/serve.mjs`, no compression, no network latency). Browser numbers
+are headless, driven by Playwright 1.65.2 (`tests/browser.mjs`), each run
+in a fresh browser context (nothing cached).
+
+## Versions
+
+| Part | Version |
+| --- | --- |
+| unkernel (npm, kernel + SDK) | 0.3.0-261202-b033dc7 (Linux 7.3.4) |
+| Guest distro | unkernel's Alpine Linux 3.24.4 image (`alpine-3.24.4-aa1e8647561e5a49`) |
+| Nushell in the guest | 0.117.0, official `aarch64-unknown-linux-musl` static build |
+| ghostty-web | 0.4.0 |
+
+The task brief named unkernel v0.2.0; by 2026-12-04 npm's latest was
+0.3.0-261202-b033dc7, which this uses.
+
+## Browsers tested (2026-12-04)
+
+| Browser | Engine version | Result |
+| --- | --- | --- |
+| Chromium (Arch Linux package), headless | 158.0.8127.88 | boots, `les 1`, right and wrong `check` work; isolated and not |
+| Firefox (Arch Linux package), headless over WebDriver BiDi | 161.0 | same |
+| Claude desktop app's built-in browser (Electron) | Chrome/156.0.8078.100 | boots; typed by hand: `les 1`, lesson rendering, `sh` spike |
+
+No console errors in any of the 20 measured runs.
+
+Not tested: Safari (no macOS/iOS device here), Edge, any phone, any
+browser over a real network.
+
+## Boot time
+
+Time from navigation to nu's welcome text on screen, localhost, 5 runs
+each in a fresh browser context, 2026-12-04 (`tests/browser.mjs`, results
+in `build/measure-*.json` when the tests have run):
+
+| Browser | Cross-origin isolated | Transport | Median | Runs (ms) |
+| --- | --- | --- | --- | --- |
+| Chromium 158 | no (GitHub Pages case) | `messages` | 862 ms | 896 871 862 806 840 |
+| Chromium 158 | yes (COOP/COEP) | `shared` | 807 ms | 831 816 801 805 807 |
+| Firefox 161 | no | `messages` | 897 ms | 1025 897 905 890 891 |
+| Firefox 161 | yes | `shared` | 894 ms | 1065 894 889 893 898 |
+
+Where the time goes (median page marks, Chromium 158, not isolated, ms
+since the module started): ghostty-web ready 21, kernel compiled 105,
+`createKernel()` resolved 138, nu spawned on its pty 412, nu's first
+output 747. Firefox 161 not isolated: 12, 95, 114, 348, 731.
+
+After the welcome text, `les 1` drew in about 60 ms (Chromium) and 85–105
+ms (Firefox, earlier 3-run measurement); a `check` that opens the CSV took
+180–186 ms in Chromium and 195–259 ms in Firefox, with one first-run
+outlier of 1416 ms in Firefox.
+
+These are localhost numbers: no network latency, no bandwidth limit, so
+they measure the boot itself, not the download. Over a real connection
+the download (below) dominates; not measured.
+
+## Download size
+
+What the server sent per boot (counted by `scripts/serve.mjs --log`,
+worker requests included, identical in all 20 runs, 2026-12-04):
+
+| File | Bytes sent | gzip -9 | brotli -q 11 |
+| --- | --- | --- | --- |
+| `vendor/unkernel/unkernel.wasm` (kernel) | 12,781,839 | 4,821,344 | 3,879,335 |
+| `distros/course.erofs` (2 requests) | 17,924,096 | (zstd inside, does not shrink: 19.83 MB gzip for the earlier 19.9 MB image) | |
+| `vendor/unkernel/_chunks/core.mjs` | 1,084,312 | 292,549 | 237,497 |
+| `vendor/unkernel/web.mjs` | 688,971 | 222,549 | 178,609 |
+| `vendor/ghostty-web/ghostty-web.js` (ghostty's wasm is inlined) | 681,918 | 192,901 | 156,481 |
+| page (`index.html`, `main.js`, `style.css`, a 41-byte stub) | 7,216 | not measured | |
+| **total** | **33,168,352** | | |
+
+The image's 17,924,096 bytes are the 17,661,952-byte image plus a
+262,144-byte head read (see The image). A host that gzips JS and wasm
+would send about 23.5 MB (sum of the gzip column, the image as is, and the
+page uncompressed); that is arithmetic from the table, not an observed
+transfer. Whether GitHub Pages compresses `application/wasm` is not
+verified.
+
+## Hosting: cross-origin isolation is not needed
+
+- unkernel runs in a Web Worker without `SharedArrayBuffer`: with
+  `worker: true` on a page that is *not* cross-origin isolated, the SDK
+  falls back to `postMessage` (`vm.transport` is `"messages"`); on an
+  isolated page it uses shared memory (`"shared"`). Both boot and run the
+  course (measured above, Chromium and Firefox).
+- The kernel also runs on the page's own thread (`?worker=0`, transport
+  `"inline"`): Chromium 158, welcome text after a median of 880 ms over 3
+  runs (2026-12-04). The worker is the default so that a busy guest does not
+  freeze the page.
+- What isolation would add: several guest CPUs (`cpus` > 1 needs a
+  cross-origin isolated page and a worker, per unkernel's README). The
+  course runs one CPU.
+- So GitHub Pages, which cannot set COOP/COEP headers, is enough. Not
+  verified yet: an actual deployment to Pages (whether Pages compresses
+  `application/wasm`, and its caching).
+- The guest needs no network, so no Wisp proxy. The page passes no `net`
+  option, and unkernel's networking is off unless one is passed.
+
+## Failure modes (what the user sees)
+
+- **No JSPI** (older browsers): the page calls unkernel's
+  `checkSupport()` before loading anything large and shows "Your browser
+  cannot run this course" with unkernel's reason, e.g.
+  "WebAssembly.Suspending and WebAssembly.promising not defined (no JSPI)",
+  and which browser versions work. How verified: *simulated*, by deleting
+  `WebAssembly.Suspending` and `WebAssembly.promising` before the page's
+  scripts ran in Chromium 158 (2026-12-04; screenshot in
+  `build/screenshot-no-jspi.png` after running the test). Chromium 158
+  ignores `--js-flags=--no-experimental-wasm-jspi` and
+  `--disable-features=WebAssemblyJSPromiseIntegration` (JSPI has shipped),
+  so a real JSPI-less engine was not tried.
+- **The shell exits** (`exit`, or nu crashes): the status line says the
+  session ended, and the terminal says to reload the page.
+- **Typing before the prompt is back** (typeahead): the tty echoes the
+  keys in cooked mode before nu's line editor takes over, so they appear
+  twice (once plain, once in the prompt). It is how terminals behave; a
+  human rarely hits it, a test driver that types instantly does.
+
+## Terminal (ghostty-web 0.4.0): verified in the browser
+
+- Kitty **keyboard** protocol: *not* active. ghostty-web's VT parser
+  accepts the Kitty keyboard sequences, but its input handler never passes
+  the flags to its key encoder (it only syncs DECCKM), and it encodes key
+  presses only, no releases. Verified 2026-12-04 in the browser: after
+  the app pushes Kitty flags (`CSI > 1 u`), Escape still sends `ESC` and
+  Ctrl-A `0x01` (Kitty would send `CSI 27 u` and `CSI 97;5 u`), and the
+  query `CSI ? u` gets no reply, so programs see no Kitty support and fall
+  back. Nushell's `use_kitty_protocol` is off by default, so the course is
+  unaffected.
+- Kitty **graphics** protocol: *not supported*. The wasm parser has APC
+  hooks but no image code (no graphics strings in `ghostty-vt.wasm`), and
+  a Kitty graphics query (`ESC _ G a=q ...`) gets no reply.
+- Cursor position report (`CSI 6 n`): answered (e.g. `ESC [2;5R`). This
+  matters: Nushell's line editor asks for the cursor position before every
+  prompt and reads key presses as the answer until one comes. A terminal
+  that does not answer loses the first keys typed (seen in the Node test
+  harness before it answered the query itself).
+- Primary device attributes (`CSI c`): no reply.
+- Input: ghostty-web reads `keydown` (plus composition and paste) and
+  cancels `beforeinput`. Text that arrives only as an input event, without
+  a keydown, is dropped: Claude's in-app browser "type text" action (CDP
+  insertText) typed nothing, while key presses worked. Some phone keyboards
+  may send text that way; *not verified on a phone*.
+- Box-drawing characters are drawn from the font, so Nushell's table
+  borders show small gaps between lines at the default line height.
+
+## The image
+
+- Built by `scripts/build-image.nu`: unkernel's Alpine erofs image is
+  extracted, Nushell and the course files are added, and the tree is
+  repacked as erofs (zstd level 22, 1 MiB clusters, fragments, dedupe) with
+  unkernel's 136-byte `KWDISTRO` header, prefetch = the whole image (one
+  request instead of hundreds of range reads). The server saw two requests
+  for the image per boot, totalling the image size plus 262,144 bytes: a
+  256 KiB read of the head (header and superblock), then the whole image,
+  so the first 256 KiB come down twice.
+- Reproducible: two builds from the same inputs gave byte-identical images
+  (2026-12-04, `cmp`), image `nucourse-0.117.0-2df54634fa3e669c`, 17,661,952 bytes, SHA-256
+  `9a38c601e5059ec8eca82760d0d78a55f05285ab673da93ed28dc00cde6c1158`.
+- Why Debian's erofs-utils: unkernel's image is zstd-compressed, and
+  Alpine 3.24's erofs-utils 1.9 has no zstd (lz4, lz4hc, deflate only);
+  Debian trixie's 1.8.6 has it.
+- Why Nushell's own build and not `apk add nushell`: Alpine 3.24 community
+  has 0.104.1, which also pulls in OpenSSL and SQLite; the release build is
+  static and current.
+- Nushell's aarch64 binary is 82 MB as released (not stripped); stripping
+  the symbol table makes it 47 MB, about 13 MB with plain `zstd -19`.
+- Compression vs size (same tree): zstd level 15 → 19.9 MB image, built in
+  1:20; level 22 → 17.6 MB, built in 3:36; `nu -c` startup in the guest
+  unchanged (484 ms vs 521 ms, one run each, Node). mkfs.erofs refuses
+  clusters above 1 MiB.
+- In Node (unkernel's SDK, 2026-12-04): `createKernel()` with the image
+  ~40–130 ms, `nu -c 'version'` ~0.5 s, interactive nu's welcome text
+  0.35 s after `spawn()`, `les 1` ~60 ms, a `check` ~110–170 ms.
+
+## Decisions and reasons
+
+- **No bundler.** The page is three files plus an import map that points at
+  the npm packages' ESM files, copied as they are. unkernel finds its
+  `unkernel.wasm` next to its entry (`import.meta.url`) and inlines its
+  workers as blob URLs, so it needs no bundler support; fewer moving parts
+  to explain in a blog post.
+- **nu on a pty via `vm.spawn("nu")`**, not on the console: each pty has
+  its own size (`resize()` sends SIGWINCH), and kernel log lines never mix
+  into the terminal.
+- **Lessons compare structured data**, not text: `check` runs the
+  learner's closure and compares the value with `==`. JSON/CSV lessons ask
+  for text and parse it first, so layout and whitespace do not matter.
+  Ranges are normalised to lists. Answers run from `$HOME`, so `data/...`
+  works after a `cd`.
+- **Course text in English** (Dirk, 2026-12-04); the command names `les`,
+  `check` and the file `lessen.nuon` stay as designed.
+- **A fictional dataset** (services and HTTP requests), so no lesson can go
+  stale or be factually wrong.
+- **CSV booleans are strings** in Nushell 0.117 (`healthy: "true"`), and
+  `where healthy` then silently returns nothing. Lesson 5 teaches this
+  instead of hiding it.

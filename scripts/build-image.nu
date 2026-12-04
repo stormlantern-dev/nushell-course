@@ -63,7 +63,8 @@ def main [] {
     let nu_tgz = $"build/cache/nu-($pins.nushell.version)-aarch64-unknown-linux-musl.tar.gz"
     fetch-pinned $pins.nushell.url $nu_tgz $pins.nushell.sha256
 
-    # The image id names the inputs: Alpine image, Nushell, and the course tree.
+    # The image id names the inputs: Alpine image, Nushell, the course tree,
+    # and how it is packed.
     let tree_hash = (
         glob image/rootfs/**/* --no-dir
         | sort
@@ -71,7 +72,7 @@ def main [] {
         | str join
         | hash sha256
     )
-    let id_hash = ([$pins.alpine.sha256 $pins.nushell.sha256 $tree_hash] | str join "\n" | hash sha256 | str substring 0..15)
+    let id_hash = ([$pins.alpine.sha256 $pins.nushell.sha256 $tree_hash ($pins.erofs_opts | to nuon) ($pins.builder | to nuon)] | str join "\n" | hash sha256 | str substring 0..15)
     let image_id = $"($pins.distro)-($pins.nushell.version)-($id_hash)"
     print $"image id: ($image_id)"
 
@@ -112,7 +113,7 @@ def main [] {
 
         # 7. Pack. zstd with 1 MiB physical clusters compresses the nu binary
         # close to plain zstd; fixed time and UUID make it reproducible.
-        (in-box mkfs.erofs --quiet "-zzstd,level=15" -C1048576 -Efragments,dedupe
+        (in-box mkfs.erofs --quiet ...$pins.erofs_opts
             -L kwroot $"-T($pins.source_date_epoch)" --all-time $"-U($pins.uuid)"
             /out/course.erofs /stage) | ignore
         rm -f build/course.erofs
