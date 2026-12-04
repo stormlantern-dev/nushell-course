@@ -1,0 +1,34 @@
+# Inputs of the course image. Change a pin, rebuild, and record the new
+# image hash in NOTES.md.
+{
+  # unkernel's stock Alpine image, from the GitHub release that matches the
+  # npm package version (package.json). Size and SHA-256 are those of that
+  # release's distros.json.
+  alpine: {
+    unkernel_version: "0.3.0-261202-b033dc7"
+    file: "alpine.erofs"
+    size: 4046848
+    sha256: "2826402c876e22d1ac0fa07d9324eb66273234aaaf8e81b8b8521db517e3c395"
+    image: "alpine-3.24.4-aa1e8647561e5a49"
+  }
+  # Nushell's own static aarch64 musl build. Alpine 3.24's community
+  # package is 0.104.1 and links OpenSSL and SQLite; this one has no
+  # dependencies and matches current Nushell.
+  nushell: {
+    version: "0.117.0"
+    url: "https://github.com/nushell/nushell/releases/download/0.117.0/nu-0.117.0-aarch64-unknown-linux-musl.tar.gz"
+    sha256: "19966b94ae19f52e2cf0402cb99844ddfa06e2361cf6c77b1b2e29abd17e9188"
+  }
+  # The build container (only erofs-utils with zstd and an aarch64 strip
+  # are needed from it). Alpine's erofs-utils 1.9 has no zstd, which the
+  # stock image uses, so this is Debian's.
+  builder: {
+    image: "docker.io/library/debian:trixie-slim@sha256:7378260c0a098d27ac206225db5e7d92b8c7c84ea7afccc86eeb513756bbd392"
+    packages: ["erofs-utils=1.8.6-1", "binutils-aarch64-linux-gnu=2.44-3"]
+  }
+  # Fixed for reproducible images: every file's mtime and the build time.
+  # 2026-12-04T00:00:00Z.
+  source_date_epoch: 1796342400
+  uuid: "6e75636f-7572-7365-0000-000000000001"
+  distro: "nucourse"
+}
