@@ -82,15 +82,19 @@ to look at what flows through it.'#
 
 `port` and `replicas` became `int`, but `healthy` is a `string`:
 CSV is text, and Nushell only guesses numbers. So `where healthy`
-finds nothing, and `where healthy == "true"` does what you mean.
-(`into bool` converts the column, if you would rather have booleans.)
+finds nothing. Convert the column to real booleans first:
+
+> open data/services.csv | into bool healthy | describe
+
+Now `where healthy` does what you mean. (`where healthy == "true"`
+also works, but then you filter text, not data.)
 
 The `math` commands work on lists of numbers:
 
 > [1 2 3] | math sum'#
     assignment: "Return the total number of replicas of all *healthy* services."
-    hint: "`where healthy == \"true\"`, then `get replicas`, then `math sum`."
-    solution: "open data/services.csv | where healthy == \"true\" | get replicas | math sum"
+    hint: "`into bool healthy`, then `where healthy`, `get replicas` and `math sum`."
+    solution: "open data/services.csv | into bool healthy | where healthy | get replicas | math sum"
     check: { expected: 18 }
   }
   {
@@ -145,7 +149,7 @@ Converting is just the last step of a pipeline. (`save file.json`
 would write it to a file.)'#
     assignment: "Return the services that are *not* healthy, with only `name` and `owner`, as JSON text."
     hint: "Filter, select, and end with `to json`. The check parses your JSON, so layout does not matter."
-    solution: "open data/services.csv | where healthy == \"false\" | select name owner | to json"
+    solution: "open data/services.csv | into bool healthy | where not healthy | select name owner | to json"
     check: {
       expected: [[name, owner]; [catalog, team-green], [mailer, team-red]]
       compare: json

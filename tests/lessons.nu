@@ -55,7 +55,7 @@ def main [] {
         ["wrong type", "check 1 { '8' }", "types differ"]
         ["failing pipeline", "check 1 { open data/nope.csv }", "failed"]
         ["missing command", "check 10 { [] }", "Define the command"]
-        ["json not text", "check 8 { open data/services.csv | where healthy == 'false' | select name owner }", "JSON"]
+        ["json not text", "check 8 { open data/services.csv | into bool healthy | where not healthy | select name owner }", "JSON"]
         ["csv not text", "check 9 { open data/requests.json }", "CSV"]
         ["unordered order-free", "check 6 { [[owner replicas]; [team-red 6] [team-blue 10] [team-green 4]] }", "Correct"]
         ["unknown lesson", "lesson 99", "no lesson 99"]

@@ -297,4 +297,7 @@ Font icons, and no images, styled underlines or ligatures.
   stale or be factually wrong.
 - **CSV booleans are strings** in Nushell 0.117 (`healthy: "true"`), and
   `where healthy` then silently returns nothing. Lesson 5 teaches this
-  instead of hiding it.
+  instead of hiding it, and its fix is `into bool healthy`, which makes the
+  column real booleans (Dirk, 2026-12-04: comparing with the string
+  `"true"` undersells structured data). Lesson 8's solution and the link
+  card's pipeline use the same conversion.

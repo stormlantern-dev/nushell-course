@@ -17,7 +17,7 @@ import { copyFileSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 
 // One stage per line: Nushell continues the input after a trailing "|".
-const PIPELINE = ['open data/services.csv |', 'where healthy == "true" |', "sort-by replicas --reverse |", "select name language replicas"];
+const PIPELINE = ["open data/services.csv |", "into bool healthy | where healthy |", "sort-by replicas --reverse |", "select name language replicas"];
 const root = new URL("..", import.meta.url).pathname;
 const port = 19700 + Math.floor(Math.random() * 200);
 
