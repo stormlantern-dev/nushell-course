@@ -116,6 +116,33 @@ starting with "> " is an example command, syntax-highlighted.'#
 formatting does not matter. Run `nu tests/lessons.nu` after any change, and
 rebuild the image.
 
+## Progress
+
+Which lessons a learner passed is kept across reloads, in their own
+browser and nowhere else:
+
+- **What:** `{"v": 1, "passed": [1, 2], "current": 3}`: a schema version,
+  the ids of passed lessons and the lesson to continue with. Nothing else:
+  no commands, no files, no history.
+- **Where:** the browser's `localStorage`, under the single key
+  `lessons/nushell/progress` (the course shares its origin with the blog).
+  It never leaves the browser: the course sends nothing to any server.
+- **How:** inside the guest, the trainer keeps the same record in
+  `~/.local/share/nushell-course/progress.json`. When a `check` passes,
+  when a lesson is opened and on `lesson reset`, it prints the record as a
+  private escape sequence, `ESC ] 7737 ; nushell-course ; <json> BEL`. The
+  page (`web/main.js`) takes that sequence out of the terminal output
+  before the terminal sees it and stores the JSON. At the next visit the
+  page writes the stored record into the guest before Nushell starts, so
+  the prompt and `lesson` continue where the learner left off.
+- **Bad data:** the page accepts only that shape; the trainer drops lesson
+  ids that no longer exist. Corrupt or unknown data means a clean start,
+  without an error. If `localStorage` is blocked, the course works as
+  before, without saving.
+- **Forgetting:** `lesson reset` asks for confirmation, then clears it in
+  the guest and in the browser. Clearing the site's data in the browser
+  removes it too.
+
 ## Hosting
 
 The page works without cross-origin isolation, so GitHub Pages (which

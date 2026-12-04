@@ -141,6 +141,42 @@ verified.
   So a cache hit gives the image a build would.
 - Not yet verified: a real cache hit in CI (needs a push).
 
+## Lesson progress across reloads (2026-12-04)
+
+- Stored: `{"v": 1, "passed": [ids], "current": id or null}` in
+  `localStorage` under `lessons/nushell/progress` (the course shares the
+  blog's origin, so it uses only this key). Nothing else, and it never
+  leaves the browser.
+- Guest to page: the trainer prints `ESC ] 7737 ; nushell-course ; <json>
+  BEL` when a check passes, when a lesson is opened (so `current` follows
+  the learner, not only passes: a small change to the brief, so that
+  coming back resumes where they were reading) and on `lesson reset`. The
+  page strips these sequences from the pty bytes (tested at every split
+  point and byte by byte) before ghostty-web sees them. ghostty-web 0.4.0
+  would ignore them anyway: written to the terminal directly, `A` +
+  OSC 7737 + `B` showed `AB`, with BEL and with ST.
+- Page to guest: at boot, before nu starts, the page writes the stored
+  record to `~/.local/share/nushell-course/progress.json` with `vm.exec`.
+  A file, not the read-only 9p mount from the split research, because the
+  trainer updates it.
+- Validation: the page accepts only the shape above (positive integer
+  ids); the trainer drops ids of lessons that no longer exist. Bad data
+  means a clean start without a message.
+- Tests (`tests/browser.mjs`, Chromium 158 and Firefox 161, all passed):
+  passing lessons 1 and 2 stores `{"v":1,"passed":[1,2],"current":3}`;
+  after a reload the prompt shows `2/11` and `lesson` says "Continue with
+  lesson 3"; `lesson reset` (confirmed) gives `0/11`, also after a
+  reload; seeded corrupt JSON, version 2 and wrong types boot to `0/11`,
+  and `passed: [1, 99], current: 42` to `1/11`; with `localStorage`
+  throwing, the course boots and a check passes (`1/11`), with no page
+  errors; the OSC never appears as text; no console errors. Also passed
+  under `/lessons/nushell/` in Chromium.
+- Boot time after the change, 3 runs each: Chromium 158 921–1,004 ms,
+  Firefox 161 1,062–1,247 ms to the welcome text (single runs while the
+  machine was busy measured up to 4.1 s; not representative).
+- Not verified: Safari, private-browsing modes with real quota limits,
+  and two tabs open at once (the last tab to save wins).
+
 ## Research: course content apart from the image (2026-12-04, not built)
 
 Goal: a base image (Alpine + Nushell, changes only with its pins) and a

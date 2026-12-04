@@ -38,6 +38,106 @@ const mark = (name) => {
   metrics.marks[name] = Math.round(performance.now() - metrics.t0);
 };
 
+// Lesson progress, kept in this browser only (README, "Progress").
+// localStorage is shared with the whole blog origin, so this one key is all
+// the course uses. Stored: { v: 1, passed: [lesson ids], current: id|null }.
+const PROGRESS_KEY = "lessons/nushell/progress";
+const PROGRESS_VERSION = 1;
+
+// Accept only the expected shape; anything else counts as no progress.
+// (Whether the ids still exist is checked in the guest, which knows the
+// lessons; its next update overwrites what is stored here.)
+function cleanProgress(p) {
+  if (!p || typeof p !== "object" || p.v !== PROGRESS_VERSION || !Array.isArray(p.passed)) return null;
+  const isId = (x) => Number.isInteger(x) && x > 0 && x < 10000;
+  return {
+    v: PROGRESS_VERSION,
+    passed: [...new Set(p.passed.filter(isId))].sort((a, b) => a - b).slice(0, 1000),
+    current: isId(p.current) ? p.current : null,
+  };
+}
+function loadProgress() {
+  try {
+    return cleanProgress(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "null"));
+  } catch {
+    return null; // blocked storage or corrupt JSON: start clean
+  }
+}
+function saveProgress(p) {
+  const clean = cleanProgress(p);
+  if (!clean) return;
+  try {
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify(clean));
+  } catch {
+    // blocked or full: the course works without it
+  }
+  metrics.progressSaved = clean;
+}
+
+// The trainer reports progress with a private OSC sequence in its output:
+//   ESC ] 7737 ; nushell-course ; <json> BEL   (or ESC \ instead of BEL)
+// This takes those sequences out of the pty's bytes, also when one is split
+// across chunks, and hands their JSON to onMessage. Everything else passes
+// through unchanged.
+function oscFilter(onMessage) {
+  const PREFIX = new TextEncoder().encode("\x1b]7737;");
+  const APP = "nushell-course;";
+  const MAX = 64 * 1024;
+  let carry = new Uint8Array(0);
+  const prefixAt = (d, i) => {
+    let k = 0;
+    while (k < PREFIX.length && i + k < d.length) {
+      if (d[i + k] !== PREFIX[k]) return "no";
+      k++;
+    }
+    return k === PREFIX.length ? "full" : "partial";
+  };
+  return (chunk) => {
+    let d = chunk;
+    if (carry.length) {
+      d = new Uint8Array(carry.length + chunk.length);
+      d.set(carry);
+      d.set(chunk, carry.length);
+      carry = new Uint8Array(0);
+    }
+    const out = [];
+    let i = 0, start = 0;
+    while (i < d.length) {
+      i = d.indexOf(0x1b, i);
+      if (i < 0) break;
+      const m = prefixAt(d, i);
+      if (m === "no") { i++; continue; }
+      let end = -1, stop = -1;
+      if (m === "full") {
+        for (let j = i + PREFIX.length; j < d.length; j++) {
+          if (d[j] === 0x07) { end = j; stop = j + 1; break; }
+          if (d[j] === 0x1b && j + 1 < d.length && d[j + 1] === 0x5c) { end = j; stop = j + 2; break; }
+        }
+      }
+      if (end < 0) {
+        // Incomplete: keep it for the next chunk (unless it never ends).
+        if (d.length - i > MAX) { i++; continue; }
+        out.push(d.subarray(start, i));
+        carry = d.slice(i);
+        start = d.length;
+        break;
+      }
+      out.push(d.subarray(start, i));
+      const body = new TextDecoder().decode(d.subarray(i + PREFIX.length, end));
+      if (body.startsWith(APP)) {
+        try { onMessage(JSON.parse(body.slice(APP.length))); } catch { /* not JSON: ignore */ }
+      }
+      i = start = stop;
+    }
+    if (start < d.length) out.push(d.subarray(start));
+    if (out.length === 1) return out[0];
+    const n = out.reduce((a, b) => a + b.length, 0), r = new Uint8Array(n);
+    let o = 0;
+    for (const b of out) { r.set(b, o); o += b.length; }
+    return r;
+  };
+}
+
 // Catppuccin Mocha (https://catppuccin.com/palette), MIT.
 const theme = {
   background: "#1e1e2e",
@@ -140,6 +240,21 @@ async function main() {
   window.__vm = vm;
   window.__term = term;
 
+  // Put saved progress back before nu starts, so its prompt and banner
+  // show it at once. A file, not a read-only mount: the trainer updates it.
+  const saved = SHELL === "nu" ? loadProgress() : null;
+  if (saved && (saved.passed.length || saved.current)) {
+    try {
+      await vm.exec("sh", ["-c", 'mkdir -p "$HOME/.local/share/nushell-course" && cat > "$HOME/.local/share/nushell-course/progress.json"'], {
+        input: JSON.stringify(saved),
+      });
+      metrics.progressRestored = saved;
+    } catch (e) {
+      console.warn("progress not restored", e);
+    }
+    mark("progressRestored");
+  }
+
   status(`starting ${SHELL}…`);
   const pty = await vm.spawn(SHELL, [], {
     cols: term.cols,
@@ -149,6 +264,7 @@ async function main() {
   mark("shellSpawned");
 
   let first = true;
+  const filter = oscFilter(saveProgress);
   pty.output
     .pipeTo(
       new WritableStream({
@@ -158,7 +274,8 @@ async function main() {
             mark("firstOutput");
             status(`${SHELL} is running`, "ok");
           }
-          term.write(chunk);
+          const shown = filter(chunk);
+          if (shown.length) term.write(shown);
         },
       }),
     )

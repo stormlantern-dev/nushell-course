@@ -81,6 +81,97 @@ async function waitForPrompt(page, timeout = 60000) {
   );
 }
 
+
+// ---- progress tests -------------------------------------------------------
+const KEY = "lessons/nushell/progress";
+const url = () => `http://localhost:${port}${base === "/" ? "/" : base}`;
+// The prompt's progress segment, e.g. "2/11", from the last prompt line.
+const promptProgress = async (page) => {
+  const lines = (await page.evaluate(screenText)).split("\n").filter((l) => l.trim());
+  const i = lines.findLastIndex((l) => /^❯\s*$/.test(l));
+  return /(\d+)\/(\d+)/.exec(lines[i - 1] ?? "")?.[0] ?? null;
+};
+async function boot(page) {
+  await page.goto(url());
+  await waitForText(page, "Welcome");
+  await waitForPrompt(page);
+  await page.click("#terminal");
+}
+async function run(page, line, expect) {
+  await page.keyboard.type(line + "\n");
+  if (expect) await waitForText(page, expect);
+  await waitForPrompt(page);
+}
+async function progressTests() {
+  const r = {};
+  const fail = (msg) => { throw new Error(`progress: ${msg}`); };
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 750 } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("pageerror", (e) => errors.push(String(e)));
+  const leaked = async () => /7737|nushell-course;/.test(await page.evaluate(screenText));
+  const stored = () => page.evaluate((k) => localStorage.getItem(k), KEY);
+
+  // 1. pass lessons 1 and 2, reload: 2/11 and continue at 3
+  await boot(page);
+  await run(page, "check 1 { open data/services.csv | length }", "Lesson 1 done");
+  await run(page, "check 2 { open data/services.csv | select name port }", "Lesson 2 done");
+  r.storedAfterTwo = JSON.parse(await stored());
+  if (JSON.stringify(r.storedAfterTwo) !== JSON.stringify({ v: 1, passed: [1, 2], current: 3 })) fail(`stored ${JSON.stringify(r.storedAfterTwo)}`);
+  if (await leaked()) fail("OSC visible before reload");
+  await boot(page);
+  r.promptAfterReload = await promptProgress(page);
+  if (r.promptAfterReload !== "2/11") fail(`prompt after reload ${r.promptAfterReload}`);
+  await waitForText(page, "Continue with lesson 3");
+  await run(page, "lesson", "Continue with lesson 3");
+  r.continueAt3 = true;
+
+  // 2. lesson reset (confirmed) -> 0/11, also after a reload
+  await page.keyboard.type("lesson reset\n");
+  await waitForText(page, "Reset all lesson progress?");
+  await run(page, "y", "Progress reset");
+  r.storedAfterReset = JSON.parse(await stored());
+  if (r.storedAfterReset.passed.length !== 0) fail(`after reset ${JSON.stringify(r.storedAfterReset)}`);
+  if ((await promptProgress(page)) !== "0/11") fail(`prompt after reset ${await promptProgress(page)}`);
+  await boot(page);
+  r.promptAfterResetReload = await promptProgress(page);
+  if (r.promptAfterResetReload !== "0/11") fail(`after reset + reload ${r.promptAfterResetReload}`);
+
+  // 3. bad stored data boots clean (stale id 99 and current 42 are dropped)
+  r.seeds = {};
+  for (const [name, value, want] of [
+    ["corrupt JSON", "{oops", "0/11"],
+    ["unknown version", JSON.stringify({ v: 2, passed: [1, 2, 3] }), "0/11"],
+    ["stale ids", JSON.stringify({ v: 1, passed: [1, 99], current: 42 }), "1/11"],
+    ["wrong types", JSON.stringify({ v: 1, passed: "1,2", current: "x" }), "0/11"],
+  ]) {
+    await page.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, value]);
+    await boot(page);
+    r.seeds[name] = await promptProgress(page);
+    if (r.seeds[name] !== want) fail(`${name}: prompt ${r.seeds[name]}, want ${want}`);
+  }
+  if (await leaked()) fail("OSC visible");
+  r.consoleErrors = errors;
+  if (errors.length) fail(`console errors: ${errors.join(" | ")}`);
+  await ctx.close();
+
+  // 4. localStorage throws: the course still boots and checks still pass
+  const ctx2 = await browser.newContext({ viewport: { width: 1100, height: 750 } });
+  await ctx2.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", { get() { throw new DOMException("blocked", "SecurityError"); } });
+  });
+  const p2 = await ctx2.newPage();
+  const errors2 = [];
+  p2.on("pageerror", (e) => errors2.push(String(e)));
+  await boot(p2);
+  await run(p2, "check 1 { open data/services.csv | length }", "Lesson 1 done");
+  r.blockedStorage = { prompt: await promptProgress(p2), pageErrors: errors2 };
+  if (r.blockedStorage.prompt !== "1/11" || errors2.length) fail(`blocked storage: ${JSON.stringify(r.blockedStorage)}`);
+  await ctx2.close();
+  return r;
+}
+
 const results = [];
 const browser = await launch();
 const version = browser.version();
@@ -169,6 +260,9 @@ try {
     results.push({ narrow, guestSize, welcomeMs, lesMs, checkMs, consoleErrors, servedBytes: served.reduce((a, r) => a + r.bytes, 0), served: byPath, ...info });
     await context.close();
   }
+  // Lesson progress across reloads (localStorage), in one browser context.
+  // Skipped with --no-progress.
+  if (!args.includes("--no-progress")) results.progress = await progressTests();
 } finally {
   await browser.close();
   server.kill();
@@ -196,5 +290,6 @@ console.log(JSON.stringify({
   servedBytes: r0.servedBytes,
   served: r0.served,
   narrow: r0.narrow,
+  progress: results.progress,
   consoleErrors: results.flatMap((r) => r.consoleErrors),
 }, null, 2));

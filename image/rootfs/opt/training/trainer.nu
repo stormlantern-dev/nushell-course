@@ -39,19 +39,61 @@ def "course lesson" [nr: int] {
     $found | first
 }
 
+# Progress: { v: 1, passed: [lesson ids], current: lesson id or null }.
+# The page keeps a copy in the browser's localStorage and puts it back here
+# at boot (main.js); every change is sent to the page with `course emit`.
+const PROGRESS_VERSION = 1
+
 def "course state-file" [] {
-    $env.COURSE_STATE? | default ($env.HOME | path join .local share nushell-course) | path join progress.nuon
+    $env.COURSE_STATE? | default ($env.HOME | path join .local share nushell-course) | path join progress.json
 }
 
-def "course done" [] {
+# The saved progress, cleaned: an unreadable file, another version, or ids
+# of lessons that no longer exist are dropped, never an error.
+def "course progress" [] {
+    let empty = { v: $PROGRESS_VERSION, passed: [], current: null }
     let f = (course state-file)
-    if ($f | path exists) { open $f } else { [] }
+    if not ($f | path exists) { return $empty }
+    let raw = (try { open --raw $f | from json } catch { null })
+    if ($raw | describe | str starts-with "record") == false { return $empty }
+    if ($raw.v? != $PROGRESS_VERSION) { return $empty }
+    let ids = (course lessons | get id)
+    let passed = (try { $raw.passed? | default [] | where {|x| ($x | describe) == "int" and $x in $ids } | uniq | sort } catch { [] })
+    let current = if (($raw.current? | describe) == "int") and ($raw.current in $ids) { $raw.current } else { null }
+    { v: $PROGRESS_VERSION, passed: $passed, current: $current }
+}
+
+def "course done" [] { (course progress).passed }
+
+# Tell the page: a private OSC sequence that the page takes out of the
+# output before the terminal sees it (and that terminals ignore anyway).
+def "course emit" [p: record] {
+    print --no-newline $"\e]7737;nushell-course;($p | to json --raw)\u{7}"
+}
+
+def "course save" [p: record] {
+    let f = (course state-file)
+    mkdir ($f | path dirname)
+    $p | to json --raw | save --force $f
+    course emit $p
 }
 
 def "course mark-done" [nr: int] {
-    let f = (course state-file)
-    mkdir ($f | path dirname)
-    course done | append $nr | uniq | sort | to nuon | save --force $f
+    let p = (course progress)
+    let next = (course lessons | where id > $nr | get id | first 1)
+    course save {
+        v: $PROGRESS_VERSION
+        passed: ($p.passed | append $nr | uniq | sort)
+        current: (if ($next | is-empty) { $nr } else { $next.0 })
+    }
+}
+
+# Where to continue: the current lesson, else the first one not passed.
+def "course next" [] {
+    let p = (course progress)
+    if $p.current != null and not ($p.current in $p.passed) { return $p.current }
+    let open = (course lessons | where {|l| not ($l.id in $p.passed) } | get id)
+    if ($open | is-empty) { null } else { $open | first }
 }
 
 def paint [color: string, text: string, --bold (-b)] {
@@ -128,7 +170,14 @@ def lesson [
             let mark = if $l.id in $done { paint green "✓" } else { paint overlay "·" }
             print $"  ($mark) (paint blue ($l.id | fill --alignment right --width 2)) ($l.title)"
         }
-        print $"\n  Type (paint peach 'lesson 1') to start, or (paint peach 'lesson <nr>') for any lesson.\n"
+        let next = (course next)
+        if $next == null {
+            print $"\n  (paint green --bold 'All lessons done!') (paint sub 'Type') (paint peach 'lesson reset') (paint sub 'to start over.')\n"
+        } else if ($done | is-empty) {
+            print $"\n  Type (paint peach 'lesson 1') to start, or (paint peach 'lesson <nr>') for any lesson.\n"
+        } else {
+            print $"\n  Continue with (paint peach $'lesson ($next)'), or (paint peach 'lesson <nr>') for any lesson.\n"
+        }
         return
     }
     let l = (course lesson $nr)
@@ -142,6 +191,8 @@ def lesson [
         print $"    check ($nr) { ($l.solution | nu-highlight) }\n"
         return
     }
+    let p = (course progress)
+    if $p.current != $nr { course save ($p | update current $nr) }
     print ""
     print $"  (paint mauve --bold $'Lesson ($l.id)') (paint text --bold $l.title)"
     print (course rule)
@@ -240,4 +291,19 @@ def check [
         }
         print $"  (paint sub 'Stuck?') (paint peach $'lesson ($nr) --hint')\n"
     }
+}
+
+# Forget all progress, here and in the browser.
+def "lesson reset" [
+    --yes (-y) # do not ask
+] {
+    if not $yes {
+        let answer = (input $"  Reset all lesson progress? (paint sub '[y/N]') ")
+        if ($answer | str lowercase | str trim) not-in [y yes] {
+            print $"  (paint sub 'Nothing changed.')"
+            return
+        }
+    }
+    course save { v: $PROGRESS_VERSION, passed: [], current: null }
+    print $"  (paint green '✓') Progress reset. Type (paint peach 'lesson 1') to start."
 }
