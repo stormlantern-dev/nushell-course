@@ -1,0 +1,14 @@
+[
+  {"ts": "2026-12-01T09:00:01Z", "method": "GET", "path": "/api/catalog", "status": 200, "ms": 42},
+  {"ts": "2026-12-01T09:00:02Z", "method": "POST", "path": "/api/orders", "status": 201, "ms": 180},
+  {"ts": "2026-12-01T09:00:04Z", "method": "GET", "path": "/api/search", "status": 200, "ms": 350},
+  {"ts": "2026-12-01T09:00:05Z", "method": "GET", "path": "/api/catalog", "status": 503, "ms": 1200},
+  {"ts": "2026-12-01T09:00:07Z", "method": "DELETE", "path": "/api/orders/7", "status": 404, "ms": 15},
+  {"ts": "2026-12-01T09:00:08Z", "method": "GET", "path": "/api/reports", "status": 500, "ms": 820},
+  {"ts": "2026-12-01T09:00:10Z", "method": "GET", "path": "/health", "status": 200, "ms": 3},
+  {"ts": "2026-12-01T09:00:11Z", "method": "POST", "path": "/api/login", "status": 401, "ms": 95},
+  {"ts": "2026-12-01T09:00:13Z", "method": "GET", "path": "/api/search", "status": 200, "ms": 410},
+  {"ts": "2026-12-01T09:00:14Z", "method": "PUT", "path": "/api/inventory/3", "status": 200, "ms": 130},
+  {"ts": "2026-12-01T09:00:16Z", "method": "GET", "path": "/api/mail", "status": 502, "ms": 2000},
+  {"ts": "2026-12-01T09:00:17Z", "method": "GET", "path": "/api/catalog", "status": 200, "ms": 38}
+]

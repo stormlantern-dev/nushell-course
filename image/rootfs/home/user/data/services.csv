@@ -1,0 +1,9 @@
+name,language,port,healthy,replicas,owner
+auth,Rust,8001,true,4,team-blue
+billing,Go,8002,true,2,team-green
+catalog,Python,8003,false,1,team-green
+gateway,Rust,8000,true,6,team-blue
+inventory,Go,8004,true,2,team-red
+mailer,Python,8005,false,1,team-red
+search,Rust,8006,true,3,team-red
+reports,Python,8007,true,1,team-green

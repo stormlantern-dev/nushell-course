@@ -1,0 +1,216 @@
+[
+  {
+    id: 1
+    title: "Everything is data"
+    explanation: r#'In most shells a command prints text, and the next command has to
+parse that text again. In Nushell commands pass *structured data*:
+tables, records, lists, numbers. The screen only shows a picture of it.
+
+Your home directory has a `data` folder. Open a CSV file and Nushell
+turns it into a table:
+
+> open data/services.csv
+
+`length` counts the rows of a table (or the items of a list):
+
+> [10 20 30] | length'#
+    assignment: "How many services are in data/services.csv? Return the number."
+    hint: "Pipe the table from `open` into `length`."
+    solution: "open data/services.csv | length"
+    check: { expected: 8 }
+  }
+  {
+    id: 2
+    title: "Picking columns with select"
+    explanation: r#'A table has named columns. `select` keeps the columns you name and
+drops the rest, and the result is still a table:
+
+> ls | select name size
+
+The column names are the ones in the CSV header. `columns` lists them:
+
+> open data/services.csv | columns'#
+    assignment: "Return a table of all services with only the columns `name` and `port`."
+    hint: "`select` takes several column names: `select a b`."
+    solution: "open data/services.csv | select name port"
+    check: {
+      expected: [
+        [name, port];
+        [auth, 8001], [billing, 8002], [catalog, 8003], [gateway, 8000],
+        [inventory, 8004], [mailer, 8005], [search, 8006], [reports, 8007]
+      ]
+    }
+  }
+  {
+    id: 3
+    title: "Filtering rows with where"
+    explanation: r#'`where` keeps the rows for which a condition is true. Inside the
+condition you name a column directly:
+
+> ls | where size > 1kb
+> open data/services.csv | where port > 8004
+
+`get` takes one column out of a table, as a list:
+
+> open data/services.csv | get language'#
+    assignment: "Return the *names* of the services written in Rust, as a list."
+    hint: "Strings are quoted: `where language == \"Rust\"`, then `get name`."
+    solution: "open data/services.csv | where language == \"Rust\" | get name"
+    check: { expected: [auth, gateway, search] }
+  }
+  {
+    id: 4
+    title: "Sorting and taking the top"
+    explanation: r#'`sort-by` sorts a table by a column, smallest first; `--reverse`
+turns it around. `first n` keeps the first n rows:
+
+> open data/services.csv | sort-by port | first 2
+
+Each step does one thing, and you can run the pipeline up to any `|`
+to look at what flows through it.'#
+    assignment: "Return the names of the three services with the most replicas, most first."
+    hint: "`sort-by replicas --reverse`, then `first 3`, then `get name`."
+    solution: "open data/services.csv | sort-by replicas --reverse | first 3 | get name"
+    check: { expected: [gateway, auth, search] }
+  }
+  {
+    id: 5
+    title: "Types matter: CSV has no booleans"
+    explanation: r#'Look at the types Nushell found:
+
+> open data/services.csv | describe
+
+`port` and `replicas` became `int`, but `healthy` is a `string`:
+CSV is text, and Nushell only guesses numbers. So `where healthy`
+finds nothing, and `where healthy == "true"` does what you mean.
+(`into bool` converts the column, if you would rather have booleans.)
+
+The `math` commands work on lists of numbers:
+
+> [1 2 3] | math sum'#
+    assignment: "Return the total number of replicas of all *healthy* services."
+    hint: "`where healthy == \"true\"`, then `get replicas`, then `math sum`."
+    solution: "open data/services.csv | where healthy == \"true\" | get replicas | math sum"
+    check: { expected: 18 }
+  }
+  {
+    id: 6
+    title: "Grouping"
+    explanation: r#'`group-by` splits a table into groups. With `--to-table` you get
+one row per group: the group's value and its `items`, a table of
+the rows in that group:
+
+> open data/services.csv | group-by language --to-table
+
+`each` runs a closure on every row and collects what it returns. A
+closure is `{|row| ... }`, and a record is `{key: value}`:
+
+> [1 2 3] | each {|n| {n: $n, double: ($n * 2)} }'#
+    assignment: "Return a table with one row per `owner`, with the columns `owner` and `replicas` (that team's total replicas). Row order does not matter."
+    hint: "group-by owner --to-table | each {|g| {owner: $g.owner, replicas: ($g.items | get replicas | math sum)} }"
+    solution: "open data/services.csv | group-by owner --to-table | each {|g| {owner: $g.owner, replicas: ($g.items | get replicas | math sum)} }"
+    check: {
+      expected: [[owner, replicas]; [team-blue, 10], [team-green, 4], [team-red, 6]]
+      compare: unordered
+    }
+  }
+  {
+    id: 7
+    title: "JSON is a table too"
+    explanation: r#'`open` knows file types by their extension. A JSON array of objects
+becomes the same kind of table as a CSV file:
+
+> open data/requests.json
+
+So everything you learned works on it. Numbers in JSON stay numbers,
+so you can compare them directly:
+
+> open data/requests.json | where ms < 20'#
+    assignment: "How many requests in data/requests.json failed with a server error (status 500 or higher)?"
+    hint: "`where status >= 500`, then `length`."
+    solution: "open data/requests.json | where status >= 500 | length"
+    check: { expected: 3 }
+  }
+  {
+    id: 8
+    title: "From CSV to JSON"
+    explanation: r#'`to json` turns any value into JSON text; `from json` turns JSON
+text back into data. The same goes for `to csv`, `to yaml`, `to nuon`
+and many more:
+
+> {name: "nu", fast: true} | to json
+> '{"a": 1}' | from json
+
+Converting is just the last step of a pipeline. (`save file.json`
+would write it to a file.)'#
+    assignment: "Return the services that are *not* healthy, with only `name` and `owner`, as JSON text."
+    hint: "Filter, select, and end with `to json`. The check parses your JSON, so layout does not matter."
+    solution: "open data/services.csv | where healthy == \"false\" | select name owner | to json"
+    check: {
+      expected: [[name, owner]; [catalog, team-green], [mailer, team-red]]
+      compare: json
+    }
+  }
+  {
+    id: 9
+    title: "From JSON to CSV"
+    explanation: r#'The other way round works the same. CSV is flat, so pick the columns
+that make sense in a spreadsheet:
+
+> open data/requests.json | select method status | to csv
+
+`to csv` writes a header line and one line per row.'#
+    assignment: "Return the requests with status 400 or higher as CSV text, with the columns `method`, `path` and `status`."
+    hint: "where status >= 400 | select method path status | to csv"
+    solution: "open data/requests.json | where status >= 400 | select method path status | to csv"
+    check: {
+      expected: [
+        [method, path, status];
+        [GET, /api/catalog, 503], [DELETE, /api/orders/7, 404], [GET, /api/reports, 500],
+        [POST, /api/login, 401], [GET, /api/mail, 502]
+      ]
+      compare: csv
+    }
+  }
+  {
+    id: 10
+    title: "Your own commands"
+    explanation: r#'`def` makes a command. Its parameters have names and types, and
+Nushell checks them for you:
+
+> def greet [name: string] { $"hello ($name)" }
+> greet world
+
+Inside the body a parameter is a variable (`$name`). A command
+defined at the prompt stays available until you leave the shell.
+Commands can span several lines: press Enter inside the braces.'#
+    assignment: "Define `slow-requests [ms: int]` that returns the `path` of every request in data/requests.json that took *more* than `ms` milliseconds. Then check it with: check 10 { slow-requests 300 }"
+    hint: "def slow-requests [ms: int] { open data/requests.json | where ms > $ms | get path }"
+    setup: "def slow-requests [ms: int] { open data/requests.json | where ms > $ms | get path }"
+    solution: "slow-requests 300"
+    check: {
+      expected: [/api/search, /api/catalog, /api/reports, /api/search, /api/mail]
+      requires: slow-requests
+    }
+  }
+  {
+    id: 11
+    title: "Commands in a pipeline"
+    explanation: r#'A command can take its input from the pipeline. Inside the body,
+`$in` is whatever was piped in:
+
+> def double [] { $in | each {|n| $n * 2 } }
+> [1 2 3] | double
+
+So your own commands fit between built-in ones, like `where` or
+`sort-by` do.'#
+    assignment: "Define `by-language [lang: string]` that takes a table of services from the pipeline and returns the names of those written in `lang`. Check it with: check 11 { open data/services.csv | by-language Go }"
+    hint: "def by-language [lang: string] { $in | where language == $lang | get name }"
+    setup: "def by-language [lang: string] { $in | where language == $lang | get name }"
+    solution: "open data/services.csv | by-language Go"
+    check: {
+      expected: [billing, inventory]
+      requires: by-language
+    }
+  }
+]

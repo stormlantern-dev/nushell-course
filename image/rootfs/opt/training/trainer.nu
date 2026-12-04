@@ -1,2 +1,227 @@
-# placeholder; replaced by the real trainer
-def les [nr: int] { print $"les ($nr)" }
+# The course trainer: `les` shows lessons, `check` checks answers.
+#
+# Loaded from the course user's config.nu. Lessons live in lessen.nuon next
+# to this file: id, title, explanation, assignment, hint, solution, and
+# check: { expected, compare?, requires? }.
+#
+#   compare: exact (default) | unordered | json | csv
+#   requires: the name of a custom command the learner must define
+#
+# Environment (for tests on a host): TRAINING_DIR (default /opt/training),
+# COURSE_STATE (where progress is kept, default ~/.local/share/nushell-course).
+
+# Catppuccin Mocha
+const C = {
+    mauve: "#cba6f7"
+    blue: "#89b4fa"
+    green: "#a6e3a1"
+    red: "#f38ba8"
+    yellow: "#f9e2af"
+    peach: "#fab387"
+    text: "#cdd6f4"
+    sub: "#a6adc8"
+    overlay: "#6c7086"
+}
+
+def "course dir" [] { $env.TRAINING_DIR? | default "/opt/training" }
+
+def "course lessons" [] { open (course dir | path join lessen.nuon) }
+
+def "course lesson" [nr: int] {
+    let found = (course lessons | where id == $nr)
+    if ($found | is-empty) {
+        let ids = (course lessons | get id)
+        error make {
+            msg: $"There is no lesson ($nr)."
+            help: $"Lessons are numbered ($ids | first) to ($ids | last). Type `les` for the list."
+        }
+    }
+    $found | first
+}
+
+def "course state-file" [] {
+    $env.COURSE_STATE? | default ($env.HOME | path join .local share nushell-course) | path join progress.nuon
+}
+
+def "course done" [] {
+    let f = (course state-file)
+    if ($f | path exists) { open $f } else { [] }
+}
+
+def "course mark-done" [nr: int] {
+    let f = (course state-file)
+    mkdir ($f | path dirname)
+    course done | append $nr | uniq | sort | to nuon | save --force $f
+}
+
+def paint [color: string, text: string, --bold (-b)] {
+    let style = if $bold { {fg: ($C | get $color), attr: b} } else { {fg: ($C | get $color)} }
+    $"(ansi $style)($text)(ansi reset)"
+}
+
+# `code` → coloured; *word* → bold.
+def "course inline" [line: string] {
+    $line
+    | str replace --all --regex '`([^`]+)`' $"(ansi {fg: ($C.peach)})$1(ansi reset)"
+    | str replace --all --regex '\*([^*]+)\*' $"(ansi {fg: ($C.text), attr: b})$1(ansi reset)"
+}
+
+# Explanation text: lines starting with "> " are example commands, shown
+# with Nushell's own syntax highlighting.
+def "course render" [text: string] {
+    $text | lines | each {|line|
+        if ($line | str starts-with "> ") {
+            $"    (paint overlay '>') ($line | str substring 2.. | nu-highlight)"
+        } else {
+            $"  (course inline $line)"
+        }
+    } | str join "\n"
+}
+
+def "course rule" [] {
+    let width = (try { (term size).columns } catch { 80 }) | [$in 72] | math min
+    paint overlay ("─" | fill --character "─" --width $width)
+}
+
+# Show a lesson, or the list of lessons.
+#
+# Examples:
+#   les          the list, with your progress
+#   les 1        lesson 1
+#   les 1 --hint a hint for lesson 1
+def les [
+    nr?: int        # the lesson to show
+    --hint (-h)     # show a hint for the assignment
+    --solution (-s) # show a solution (try it yourself first!)
+] {
+    if $nr == null {
+        let done = (course done)
+        print $"\n  (paint mauve --bold 'Nushell course') (paint sub $'— ($done | length) of (course lessons | length) done')\n"
+        course lessons | each {|l|
+            let mark = if $l.id in $done { paint green "✓" } else { paint overlay "·" }
+            print $"  ($mark) (paint blue ($l.id | fill --alignment right --width 2)) ($l.title)"
+        }
+        print $"\n  Type (paint peach 'les 1') to start, or (paint peach 'les <nr>') for any lesson.\n"
+        return
+    }
+    let l = (course lesson $nr)
+    if $hint {
+        print $"\n  (paint yellow --bold 'Hint:') (course inline $l.hint)\n"
+        return
+    }
+    if $solution {
+        print $"\n  (paint yellow --bold 'A solution:')"
+        if ($l.setup? | is-not-empty) { print $"    ($l.setup | nu-highlight)" }
+        print $"    check ($nr) { ($l.solution | nu-highlight) }\n"
+        return
+    }
+    print ""
+    print $"  (paint mauve --bold $'Lesson ($l.id)') (paint text --bold $l.title)"
+    print (course rule)
+    print (course render $l.explanation)
+    print ""
+    print $"  (paint green --bold 'Assignment:') (course inline $l.assignment)"
+    print ""
+    print $"  (paint sub 'Check your answer with') (paint peach $'check ($nr) { your pipeline }')(paint sub ', stuck? ')(paint peach $'les ($nr) --hint')"
+    print ""
+}
+
+# Values that print the same should compare the same: a range is a list.
+def "course normalize" [] {
+    let v = $in
+    if ($v | describe | str starts-with "range") { $v | each {|x| $x } } else { $v }
+}
+
+def "course show" [value: any] {
+    let text = ($value | table --expand | into string)
+    $text | lines | each {|line| $"    ($line)" } | str join "\n"
+}
+
+# Run your answer and compare its result with the lesson's expected result.
+#
+# The closure's output is compared as *data*, not as text, so formatting
+# does not matter: a table with the right rows and columns is right.
+#
+# Example:
+#   check 1 { open data/services.csv | length }
+def check [
+    nr: int         # the lesson
+    answer: closure # your pipeline, in braces
+] {
+    let l = (course lesson $nr)
+    let spec = $l.check
+    let mode = ($spec.compare? | default "exact")
+
+    if ($spec.requires? | is-not-empty) {
+        let found = (scope commands | where name == $spec.requires and type == custom)
+        if ($found | is-empty) {
+            print $"\n  (paint red --bold '✗ Not yet.') Define the command (paint peach $spec.requires) first, with (paint peach 'def').\n"
+            return
+        }
+    }
+
+    # Run the answer from the home directory, so that data/… paths work
+    # wherever the learner has cd'ed to.
+    let home = $env.HOME
+    let run = (try {
+        cd $home
+        { ok: true, value: (do $answer | course normalize) }
+    } catch {|e|
+        { ok: false, error: $e.msg }
+    })
+    if not $run.ok {
+        print $"\n  (paint red --bold '✗ Your pipeline failed:') ($run.error)\n"
+        return
+    }
+    let got = $run.value
+
+    # The json and csv lessons ask for text; parse it before comparing.
+    let parsed = match $mode {
+        "json" => (try { {ok: true, value: ($got | from json)} } catch { {ok: false} })
+        "csv" => (try { {ok: true, value: ($got | from csv)} } catch { {ok: false} })
+        _ => ({ok: true, value: $got})
+    }
+    if not $parsed.ok or (($mode in [json csv]) and ($got | describe) != "string") {
+        print $"\n  (paint red --bold '✗ Not yet.') This lesson asks for ($mode | str uppercase) text; end your pipeline with (paint peach $'to ($mode)').\n"
+        return
+    }
+    let value = $parsed.value
+    let expected = $spec.expected
+
+    let ok = if $mode == "unordered" {
+        ($value | describe | str starts-with "table") and (($value | sort) == ($expected | sort))
+    } else {
+        $value == $expected
+    }
+
+    if $ok {
+        course mark-done $nr
+        let next = (course lessons | where id > $nr | get id | first 1)
+        print $"\n  (paint green --bold '✓ Correct!') (paint sub $'Lesson ($nr) done.')"
+        if ($next | is-empty) {
+            print $"  (paint mauve --bold 'That was the last lesson. Well done!') (paint sub 'Type') (paint peach 'les') (paint sub 'for an overview.')\n"
+        } else {
+            print $"  (paint sub 'Next:') (paint peach $'les ($next.0)')\n"
+        }
+    } else {
+        print $"\n  (paint red --bold '✗ Not yet.') (paint sub 'Expected:')"
+        print (course show $expected)
+        print $"  (paint sub 'Your pipeline returned') (paint overlay ($value | describe))(paint sub ':')"
+        print (course show $value)
+        if ($value | describe) != ($expected | describe) {
+            print $"  (paint yellow 'The types differ:') expected (paint peach ($expected | describe)), got (paint peach ($value | describe))."
+        }
+        print $"  (paint sub 'Stuck?') (paint peach $'les ($nr) --hint')\n"
+    }
+}
+
+# Shown when the shell starts.
+def "course welcome" [] {
+    print ""
+    print $"  (paint mauve --bold 'Welcome to the Nushell course!')"
+    print $"  (paint sub 'This is a real Linux running in your browser, with Nushell as its shell.')"
+    print $"  (paint sub 'Nothing runs on a server, and nothing you do here leaves this tab.')"
+    print ""
+    print $"  Type (paint peach 'les') for the lessons, or (paint peach 'les 1') to start."
+    print ""
+}
