@@ -19,6 +19,10 @@ const opt = (name, def) => {
 const root = resolve(args.find((a, i) => !a.startsWith("--") && !(i > 0 && args[i - 1] === "--port")) ?? "dist");
 const port = Number(opt("--port", "8080"));
 const isolate = flag("--isolate");
+// --log: one JSON line per response on stdout (path, status, bytes sent),
+// so tests can count what a boot downloads, the worker's requests included.
+const log = flag("--log");
+const logLine = (req, status, bytes) => log && console.log(JSON.stringify({ path: new URL(req.url, "http://x").pathname, status, range: req.headers.range ?? null, bytes }));
 
 const types = {
   ".html": "text/html; charset=utf-8",
@@ -44,6 +48,7 @@ createServer((req, res) => {
       st = statSync(path);
     }
   } catch {
+    logLine(req, 404, 0);
     return void res.writeHead(404).end("not found");
   }
   const headers = {
@@ -65,11 +70,13 @@ createServer((req, res) => {
       return;
     }
     res.writeHead(206, { ...headers, "Content-Range": `bytes ${start}-${end}/${st.size}`, "Content-Length": end - start + 1 });
+    logLine(req, 206, end - start + 1);
     if (req.method === "HEAD") return void res.end();
     createReadStream(path, { start, end }).pipe(res);
     return;
   }
   res.writeHead(200, { ...headers, "Content-Length": st.size });
+  logLine(req, 200, req.method === "HEAD" ? 0 : st.size);
   if (req.method === "HEAD") return void res.end();
   createReadStream(path).pipe(res);
 }).listen(port, () => {

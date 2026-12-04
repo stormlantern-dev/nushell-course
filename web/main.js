@@ -62,9 +62,9 @@ function showProblem(title, lines) {
   document.getElementById("terminal").hidden = true;
   const el = document.getElementById("problem");
   el.hidden = false;
-  el.innerHTML = `<h2></h2><ul></ul><p>Deze cursus draait Linux in je browser en heeft
-    <a href="https://github.com/WebAssembly/js-promise-integration">JSPI</a> nodig:
-    Chrome of Edge 137+, Firefox 153+ of Safari 27+.</p>`;
+  el.innerHTML = `<h2></h2><ul></ul><p>This course runs Linux in your browser and needs
+    <a href="https://github.com/WebAssembly/js-promise-integration">JSPI</a>:
+    Chrome or Edge 137+, Firefox 153+ or Safari 27+.</p>`;
   el.querySelector("h2").textContent = title;
   const ul = el.querySelector("ul");
   for (const line of lines) {
@@ -72,14 +72,14 @@ function showProblem(title, lines) {
     li.textContent = line;
     ul.append(li);
   }
-  status("niet ondersteund", "error");
+  status("not supported", "error");
 }
 
 async function main() {
   const support = await checkSupport();
   metrics.support = support;
   if (!support.ok) {
-    showProblem("Je browser kan deze cursus niet draaien", support.problems ?? ["onbekende reden"]);
+    showProblem("Your browser cannot run this course", support.problems ?? ["unknown reason"]);
     return;
   }
 
@@ -97,9 +97,9 @@ async function main() {
   term.open(document.getElementById("terminal"));
   fit.fit();
   term.focus();
-  term.write("\x1b[38;2;203;166;247mLinux opstarten in je browser…\x1b[0m\r\n");
+  term.write("\x1b[38;2;203;166;247mBooting Linux in your browser…\x1b[0m\r\n");
 
-  status("kernel laden…");
+  status("loading the kernel…");
   const vm = await createKernel({
     distro: new URL(DISTRO, location.href).href,
     worker: WORKER,
@@ -113,8 +113,9 @@ async function main() {
   metrics.transport = vm.transport;
   metrics.crossOriginIsolated = globalThis.crossOriginIsolated ?? false;
   window.__vm = vm;
+  window.__term = term;
 
-  status(`${SHELL} starten…`);
+  status(`starting ${SHELL}…`);
   const pty = await vm.spawn(SHELL, [], {
     cols: term.cols,
     rows: term.rows,
@@ -130,7 +131,7 @@ async function main() {
           if (first) {
             first = false;
             mark("firstOutput");
-            status(`${SHELL} draait`, "ok");
+            status(`${SHELL} is running`, "ok");
           }
           term.write(chunk);
         },
@@ -144,15 +145,15 @@ async function main() {
 
   pty.ended.then(
     (end) => {
-      status(`${SHELL} is gestopt (${JSON.stringify(end)}); herlaad de pagina`, "error");
-      term.write("\r\n\x1b[31m[sessie beëindigd — herlaad de pagina]\x1b[0m\r\n");
+      status(`${SHELL} ended (${JSON.stringify(end)}); reload the page`, "error");
+      term.write("\r\n\x1b[31m[session ended — reload the page]\x1b[0m\r\n");
     },
-    (e) => status(`fout: ${e.message}`, "error"),
+    (e) => status(`error: ${e.message}`, "error"),
   );
 }
 
 main().catch((e) => {
   console.error(e);
-  status(`fout: ${e.message}`, "error");
+  status(`error: ${e.message}`, "error");
   metrics.error = String(e?.stack ?? e);
 });

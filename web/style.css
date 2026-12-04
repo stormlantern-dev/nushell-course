@@ -56,3 +56,4 @@ main {
 }
 #problem h2 { margin-top: 0; color: var(--red); }
 #problem code { color: var(--mauve); }
+#problem a { color: var(--mauve); }
