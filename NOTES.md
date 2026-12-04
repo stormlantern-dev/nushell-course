@@ -361,7 +361,8 @@ round trip per file open (not measured for the course's few files).
   with a replacement range, then `insertText`), including the reported
   case: v0.1.5 fails it ("lengglength"), the new code passes, in Chromium
   158; Firefox 161 passes the cases it can drive (no CDP).
-  *Picking suggestions not yet verified on a real phone.*
+  Verified on a real Android phone (v0.1.6, 2026-12-04): typing, and
+  picking a suggestion ("lengg" → "length") gives the suggested word.
 - Scrollbar bug (found 2026-12-04, worked around in `web/main.js`):
   ghostty-web 0.4.0 draws its scrollbar inside the text area. It first
   fills a 14 px strip at the canvas's right edge with the background, which
