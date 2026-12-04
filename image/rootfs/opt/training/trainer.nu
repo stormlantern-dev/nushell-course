@@ -68,14 +68,41 @@ def "course inline" [line: string] {
 
 # Explanation text: lines starting with "> " are example commands, shown
 # with Nushell's own syntax highlighting.
-def "course render" [text: string] {
-    $text | lines | each {|line|
-        if ($line | str starts-with "> ") {
-            $"    (paint overlay '>') ($line | str substring 2.. | nu-highlight)"
+# The terminal's width, for wrapping; 80 when there is no terminal.
+def "course width" [] { try { (term size).columns } catch { 80 } }
+
+# Word-wrap styled text to `width` visible columns (ANSI codes do not
+# count), every line starting with `indent`. Wrapping here instead of in the
+# terminal keeps words whole on a narrow screen.
+def "course wrap" [width: int, --indent: string = "  "]: string -> string {
+    let room = ([($width - ($indent | str length) - 1) 20] | math max)
+    mut lines = []
+    mut cur = ""
+    for w in ($in | split row " " | where $it != "") {
+        let cand = if ($cur | is-empty) { $w } else { $"($cur) ($w)" }
+        if ($cand | ansi strip | str length) <= $room or ($cur | is-empty) {
+            $cur = $cand
         } else {
-            $"  (course inline $line)"
+            $lines = ($lines | append $cur)
+            $cur = $w
         }
-    } | str join "\n"
+    }
+    $lines | append $cur | each {|l| $"($indent)($l)" } | str join "\n"
+}
+
+# Explanation text: paragraphs are re-wrapped to the terminal (at most 72
+# columns); lines starting with "> " are example commands, shown with
+# Nushell's own syntax highlighting.
+def "course render" [text: string] {
+    let width = ((course width) | [$in 74] | math min)
+    $text | split row "\n\n" | each {|block|
+        let block_lines = ($block | lines)
+        if ($block_lines | all {|l| $l | str starts-with "> " }) {
+            $block_lines | each {|l| $"    (paint overlay '>') ($l | str substring 2.. | nu-highlight)" } | str join "\n"
+        } else {
+            course inline ($block_lines | str join " ") | course wrap $width
+        }
+    } | str join "\n\n"
 }
 
 def "course rule" [] {
@@ -106,7 +133,7 @@ def lesson [
     }
     let l = (course lesson $nr)
     if $hint {
-        print $"\n  (paint yellow --bold 'Hint:') (course inline $l.hint)\n"
+        print $"\n($"(paint yellow --bold 'Hint:') (course inline $l.hint)" | course wrap (course width))\n"
         return
     }
     if $solution {
@@ -120,9 +147,9 @@ def lesson [
     print (course rule)
     print (course render $l.explanation)
     print ""
-    print $"  (paint green --bold 'Assignment:') (course inline $l.assignment)"
+    print ($"(paint green --bold 'Assignment:') (course inline $l.assignment)" | course wrap (course width))
     print ""
-    print $"  (paint sub 'Check your answer with') (paint peach $'check ($nr) { your pipeline }')(paint sub ', stuck? ')(paint peach $'lesson ($nr) --hint')"
+    print ($"(paint sub 'Check your answer with') (paint peach $'check ($nr) { your pipeline }')(paint sub ', stuck? ')(paint peach $'lesson ($nr) --hint')" | course wrap (course width))
     print ""
 }
 
@@ -213,15 +240,4 @@ def check [
         }
         print $"  (paint sub 'Stuck?') (paint peach $'lesson ($nr) --hint')\n"
     }
-}
-
-# Shown when the shell starts.
-def "course welcome" [] {
-    print ""
-    print $"  (paint mauve --bold 'Welcome to the Nushell course!')"
-    print $"  (paint sub 'This is a real Linux running in your browser, with Nushell as its shell.')"
-    print $"  (paint sub 'Nothing runs on a server, and nothing you do here leaves this tab.')"
-    print ""
-    print $"  Type (paint peach 'lesson') for the lessons, or (paint peach 'lesson 1') to start."
-    print ""
 }

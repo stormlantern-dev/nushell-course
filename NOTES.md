@@ -187,6 +187,63 @@ verified.
 - Box-drawing characters are drawn from the font, so Nushell's table
   borders show small gaps between lines at the default line height.
 
+## What ghostty-web 0.4.0 draws (verified 2026-12-04)
+
+Each item was written into the page's terminal (`tests/render-check.mjs`,
+headless Chromium 158, 2x pixel ratio, screenshots in
+`build/render-*.png`) and checked against the renderer's source
+(`node_modules/ghostty-web/dist/ghostty-web.js`). A cell carries only a
+code point, foreground and background RGB, flags (bold, italic, underline,
+strikethrough, inverse, invisible, blink, faint), width, hyperlink id and
+grapheme length; each cell is painted on its own with `fillText`.
+
+| Feature | Draws? | Evidence |
+| --- | --- | --- |
+| True colour (24-bit) and 256 colours | yes | seen |
+| Bold, italic, bold italic | yes | seen (the font's faces) |
+| Dim (faint) | yes | seen (drawn at 50 % alpha) |
+| Strikethrough, inverse | yes | seen |
+| Blink | no | seen static; the flag is only exposed through the buffer API |
+| Underline styles (double, curly `4:3`, dotted, dashed) | no | all drawn as one plain line; the cell has a single underline flag |
+| Underline colour (SGR 58) | no | drawn in the text colour; the cell has no underline colour |
+| OSC 8 hyperlinks | partly | hover draws a blue underline (seen); Ctrl/Cmd-click calls `window.open` in the source, but three ways of clicking in headless Chromium did not reach it, so opening is *not* verified |
+| Ligatures | no | `->`, `=>`, `!=` stay separate with JetBrains Mono, which has them: cells are drawn one by one |
+| Box drawing and block elements as shapes | no | drawn from the font; with JetBrains Mono the joins between rows show small gaps |
+| Powerline and Nerd Font glyphs | yes, from the font | seen with the bundled Nerd Font; tofu without it |
+| Wide characters, emoji | yes | `日本語` and an emoji take two cells |
+| Kitty graphics | no | see Terminal above: no image code, no reply to a query |
+| Kitty keyboard protocol | no | see Terminal above |
+
+So the course uses colour, bold/italic/dim, Powerline segments and Nerd
+Font icons, and no images, styled underlines or ligatures.
+
+## The look: font and Nushell config (2026-12-04)
+
+- Font: JetBrainsMono Nerd Font **Mono** from Nerd Fonts v3.5.1 (OFL-1.1),
+  the "Mono" build so icons fit one cell. `scripts/build-font.nu` subsets
+  it with fonttools into woff2 (committed in `web/fonts/`): four text faces
+  (Latin, punctuation, arrows, box drawing, blocks, symbols) of 37.7, 38.8,
+  40.0 and 41.3 kB, and one icon face (Powerline, Seti, Devicons, Font
+  Awesome, Octicons; regular only) of 285.4 kB, which the page lists second
+  so the browser falls back to it per character. Together 443 kB, about
+  1.3 % of a boot's 33 MB. Before splitting text from icons the four faces
+  were 460 kB each (1.85 MB).
+- The page waits for all five faces (`document.fonts.load`) before it opens
+  the terminal, which measures its cell size once: 38 ms after ghostty-web
+  was ready in Chromium 158 on localhost (one run).
+- Nushell's config (`image/rootfs/home/user/.config/nushell/config.nu`,
+  plain Nushell, no starship): a Powerline prompt (last exit status, cwd,
+  lesson progress) with `❯` on its own line, a duration on the right when a
+  command took 1 s or more, `rounded` tables, a Catppuccin Mocha
+  `color_config` (values and syntax highlighting), a banner with an
+  `ansi gradient` rule, and `with-icons`, a pipeline command that adds an
+  icon column to `ls` output (`ls data | with-icons`), so `ls` stays a plain
+  table.
+- Lesson text and the banner are word-wrapped by the trainer to the
+  terminal's width (visible width, ANSI codes not counted), so a 390 px
+  phone screen (36 columns) breaks between words instead of inside them.
+  Nushell truncates wide tables itself (`...`).
+
 ## The image
 
 - Built by `scripts/build-image.nu`: unkernel's Alpine erofs image is

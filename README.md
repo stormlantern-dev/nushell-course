@@ -50,6 +50,10 @@ image in a throwaway Debian container, adds Nushell and
 [image/rootfs/](image/rootfs/), and repacks it. The build is reproducible:
 the same inputs give the same image bytes.
 
+The terminal's font (JetBrainsMono Nerd Font Mono, subset to woff2) is
+committed in `web/fonts/`; `nu scripts/build-font.nu` rebuilds it from the
+pinned Nerd Fonts release.
+
 `dist/` is the whole site: copy it to any static host. It needs HTTP Range
 support for the image (every common static host has it) and no special
 headers (see Hosting).
@@ -65,6 +69,8 @@ nu tests/lessons.nu                          # every lesson's solution passes, w
 node tests/guest.mjs                         # boot the image in Node, drive nu on a pty like a learner
 node tests/browser.mjs --browser chromium    # the page in a real browser, with timings
 node tests/browser.mjs --browser firefox --isolate
+node tests/screenshots.mjs --label now      # build/look-now-*.png, desktop and 390 px
+node tests/render-check.mjs                  # what the terminal draws: build/render-now.png
 ```
 
 `tests/browser.mjs` uses the system's `/usr/bin/chromium` or
@@ -80,7 +86,8 @@ node tests/browser.mjs --browser firefox --isolate
 | `image/rootfs/opt/training/lessons.nuon` | the lessons |
 | `image/rootfs/home/user/data/` | the course's data files (`~/data` in the guest) |
 | `image/rootfs/home/user/.config/nushell/config.nu` | loads the trainer, prints the welcome |
-| `scripts/` | image and site builds, the dev server, a Node smoke test |
+| `web/fonts/` | the terminal's Nerd Font (woff2 subsets, OFL) |
+| `scripts/` | image, font and site builds, the dev server, a Node smoke test |
 | `tests/` | lesson, guest and browser tests |
 
 ## Writing lessons

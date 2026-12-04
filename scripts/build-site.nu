@@ -14,6 +14,7 @@ def main [--with-alpine] {
     mkdir dist/vendor/unkernel/_chunks dist/vendor/ghostty-web dist/distros
 
     cp web/index.html web/main.js web/style.css dist/
+    cp -r web/fonts dist/fonts
 
     # unkernel: the browser entry, its chunks and the kernel. The GL and
     # Vulkan renderers (virgl.*, kwvk-naga.wasm) are left out: they load only

@@ -13,6 +13,7 @@ own license. Distributing the site distributes these binaries too.
 | unkernel JavaScript SDK (`vendor/unkernel/*.mjs`) | 0.3.0-261202-b033dc7 | MIT | https://github.com/pithings/unkernel/tree/v0.3.0-261202-b033dc7 |
 | unkernel kernel bundle (`vendor/unkernel/unkernel.wasm`): Linux 7.3.4 with unkernel's `arch/wasm` patches, the kwemu aarch64 emulator, and a small base system (Alpine's static busybox, unkernel's tools) | 0.3.0-261202-b033dc7 | GPL-2.0-only (Linux, busybox); GPL-2.0-or-later (unkernel's own code) | same tag; kernel patches in `kernel/patches/linux`, build with `./setup.sh` |
 | ghostty-web (`vendor/ghostty-web/`), including Ghostty's VT parser compiled to wasm | 0.4.0 | MIT | https://github.com/coder/ghostty-web, https://github.com/ghostty-org/ghostty |
+| JetBrainsMono Nerd Font Mono (`fonts/`, subset to woff2 by `scripts/build-font.nu`): JetBrains Mono with the Nerd Fonts glyph set | Nerd Fonts 3.5.1 | SIL Open Font License 1.1 (`fonts/OFL.txt`) | https://github.com/ryanoasis/nerd-fonts, https://github.com/JetBrains/JetBrainsMono |
 
 unkernel's own notices for third-party code are in
 `vendor/unkernel/THIRD-PARTY.md`, and its licenses in

@@ -67,14 +67,14 @@ async function waitForText(page, text, timeout = 60000) {
   );
 }
 
-// nu is back at its prompt: the last non-empty line starts with "~>" (or
-// "/…>") and nothing follows it. Typing before that is typeahead, which the
-// tty echoes in cooked mode before nu's line editor takes over.
+// nu is back at its prompt: the course's prompt ends in a line that is
+// just "❯" (config.nu). Typing before that is typeahead, which the tty
+// echoes in cooked mode before nu's line editor takes over.
 async function waitForPrompt(page, timeout = 60000) {
   await page.waitForFunction(
     (fn) => {
       const lines = new Function(`return (${fn})()`)().split("\n").filter((l) => l.trim());
-      return /^(~|\/)\S*> ?/.test(lines.at(-1) ?? "") && !/> \S/.test(lines.at(-1).replace(/\s+\d\d\/\d\d\/\d{4}.*$/, ""));
+      return /^❯\s*$/.test(lines.at(-1) ?? "");
     },
     screenText.toString(),
     { timeout, polling: 50 },

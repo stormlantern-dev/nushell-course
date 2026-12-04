@@ -91,10 +91,21 @@ async function main() {
 
   await init();
   mark("ghosttyReady");
+  // The terminal measures its cell size from the font once, when it opens:
+  // load every face first, or cells are measured with a fallback font. A
+  // font that fails to load leaves the fallbacks in the font stack.
+  const FONT = '"JetBrainsMono NFM", "JetBrainsMono NFM Icons", ui-monospace, Menlo, monospace';
+  await Promise.all(
+    ['15px "JetBrainsMono NFM"', 'bold 15px "JetBrainsMono NFM"', 'italic 15px "JetBrainsMono NFM"',
+     'italic bold 15px "JetBrainsMono NFM"', '15px "JetBrainsMono NFM Icons"']
+      .map((f) => document.fonts.load(f, f.includes("Icons") ? "\ue0b0" : "a").catch(() => [])),
+  );
+  mark("fontsLoaded");
+  metrics.fonts = [...document.fonts].map((f) => `${f.family} ${f.weight} ${f.style}: ${f.status}`);
   const term = new Terminal({
     theme,
     fontSize: 15,
-    fontFamily: '"JetBrains Mono", "Fira Code", ui-monospace, Menlo, monospace',
+    fontFamily: FONT,
     cursorBlink: true,
     scrollback: 5000,
   });
