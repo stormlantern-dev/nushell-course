@@ -47,8 +47,8 @@ jobs:
       - name: Boot the image and drive the course
         run: node tests/guest.mjs
 
-      - name: Build the site
-        run: nu scripts/build-site.nu
+      - name: Build the site (link preview tags for where the blog serves it)
+        run: nu scripts/build-site.nu --site-url "https://blog.stormlantern.nl/lessons/nushell/"
 
       - name: Pack dist/ (reproducible archive)
         run: |

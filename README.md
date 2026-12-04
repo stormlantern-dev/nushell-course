@@ -136,6 +136,27 @@ node tests/browser.mjs --base /lessons/nushell/
 node tests/browser.mjs --base /lessons/nushell
 ```
 
+### Link previews
+
+`web/og-image.jpg` (1200×630) is the card shown when the course is shared.
+`node scripts/og-image.mjs` makes it from the real terminal: it boots the
+built site, runs a Nushell pipeline, screenshots it and renders
+`scripts/og/card.html` around it, with the blog's storm picture
+(`scripts/og/og-storm.jpg`) as background. Run it again when the terminal's
+look changes; it also writes `build/og-card-1200.jpg` and
+`build/og-card-500.png` (feed size) for review.
+
+Link previews need absolute URLs, but the site is path-independent, so the
+Open Graph and Twitter tags (`og:image`, `og:url`, `twitter:card`, …) are
+added at build time from where the site will be served:
+
+```nu
+nu scripts/build-site.nu --site-url https://blog.stormlantern.nl/lessons/nushell/
+```
+
+`$env.SITE_URL` works too. Without it (local builds) the tags are left out;
+the release workflow passes the blog's URL.
+
 The largest file is the course image (about 18 MB), far below GitHub's
 100 MB per-file limit.
 
