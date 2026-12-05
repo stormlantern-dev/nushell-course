@@ -1,0 +1,7 @@
+{
+  title: "Channels and pipelines"
+  files: ["pipeline.go"]
+  run: "go build"
+  hint: "Every stage has the same shape: `out := make(chan int)`, a goroutine that sends and then calls `close(out)` (use `defer`), and `return out`. `Merge` starts one goroutine per input and one more that waits for them (`wg.Wait()`) and then closes `out`."
+  check: { kind: "test" }
+}

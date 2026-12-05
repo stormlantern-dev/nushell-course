@@ -1,0 +1,7 @@
+{
+  title: "Functions and closures"
+  files: ["closures.go"]
+  run: "go build"
+  hint: "Declare the state (a counter, a `map[int]int` cache) before the `return func...` line: the returned function captures it and keeps it alive between calls."
+  check: { kind: "test" }
+}

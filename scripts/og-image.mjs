@@ -1,13 +1,13 @@
-// The link preview image (Open Graph / Twitter card): web/og-image.jpg,
+// The link preview image (Open Graph / Twitter card): tracks/nushell/og-image.jpg,
 // 1200x630.
 //
-//   nu scripts/build-site.nu && node scripts/og-image.mjs
+//   nu scripts/build-site.nu --track nushell && node scripts/og-image.mjs
 //
 // 1. Boots the built site (dist/) in Chromium at 2x, runs a short Nushell
 //    pipeline over the course data, and screenshots the terminal's used
-//    rows: scripts/og/terminal.png (not committed).
-// 2. Renders scripts/og/card.html (text, the blog's storm image as
-//    background, the screenshot in a window) to web/og-image.jpg.
+//    rows: tracks/nushell/og/terminal.png (not committed).
+// 2. Renders tracks/nushell/og/card.html (text, the blog's storm image as
+//    background, the screenshot in a window) to tracks/nushell/og-image.jpg.
 // 3. Saves review copies: build/og-card-1200.jpg and build/og-card-500.png
 //    (how a feed shows it, about 500 px wide).
 //
@@ -21,7 +21,7 @@ const PIPELINE = ["open data/services.csv |", "into bool healthy | where healthy
 const root = new URL("..", import.meta.url).pathname;
 const port = 19700 + Math.floor(Math.random() * 200);
 
-const server = spawn(process.execPath, [root + "scripts/serve.mjs", root + "dist", "--port", String(port)], { stdio: ["ignore", "pipe", "inherit"] });
+const server = spawn(process.execPath, [root + "scripts/serve.mjs", root + "dist/nushell", "--port", String(port)], { stdio: ["ignore", "pipe", "inherit"] });
 await new Promise((r) => server.stdout.once("data", r));
 const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", headless: true });
 
@@ -55,27 +55,27 @@ try {
     const rows = window.__term.buffer.active.cursorY + 1;
     return { x: c.left, y: c.top, width: c.width, height: rows * m.height + 6 };
   });
-  await page.screenshot({ path: root + "scripts/og/terminal.png", clip });
+  await page.screenshot({ path: root + "tracks/nushell/og/terminal.png", clip });
   await page.close();
 
   // 2. The card.
   const card = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
-  await card.goto("file://" + root + "scripts/og/card.html");
+  await card.goto("file://" + root + "tracks/nushell/og/card.html");
   await card.evaluate(() => document.fonts.ready);
   await card.waitForTimeout(200);
-  await card.screenshot({ path: root + "web/og-image.jpg", type: "jpeg", quality: 86 });
+  await card.screenshot({ path: root + "tracks/nushell/og-image.jpg", type: "jpeg", quality: 86 });
   await card.close();
 
   // 3. Review copies, full size and at feed size.
   mkdirSync(root + "build", { recursive: true });
-  copyFileSync(root + "web/og-image.jpg", root + "build/og-card-1200.jpg");
+  copyFileSync(root + "tracks/nushell/og-image.jpg", root + "build/og-card-1200.jpg");
   const small = await browser.newPage({ viewport: { width: 500, height: 263 } });
   writeFileSync(root + "build/og-card-500.html", `<body style="margin:0"><img src="og-card-1200.jpg" style="width:500px;display:block"></body>`);
   await small.goto("file://" + root + "build/og-card-500.html");
   await small.waitForTimeout(200);
   await small.screenshot({ path: root + "build/og-card-500.png" });
   await small.close();
-  console.log(`web/og-image.jpg ${statSync(root + "web/og-image.jpg").size} bytes; build/og-card-1200.jpg build/og-card-500.png`);
+  console.log(`tracks/nushell/og-image.jpg ${statSync(root + "tracks/nushell/og-image.jpg").size} bytes; build/og-card-1200.jpg build/og-card-500.png`);
 } finally {
   await browser.close();
   server.kill();

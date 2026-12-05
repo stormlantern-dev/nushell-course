@@ -19,7 +19,7 @@ const ci = args.indexOf("--commands");
 const commands = ci >= 0 ? args.slice(ci + 1) : ["lesson 1", "ls data", "open data/services.csv | first 3", "check 1 { 7 }"];
 const port = 19000 + Math.floor(Math.random() * 1000);
 
-const server = spawn(process.execPath, ["scripts/serve.mjs", "dist", "--port", String(port)], { stdio: ["ignore", "pipe", "inherit"] });
+const server = spawn(process.execPath, ["scripts/serve.mjs", "dist/nushell", "--port", String(port)], { stdio: ["ignore", "pipe", "inherit"] });
 await new Promise((r) => server.stdout.once("data", r));
 const browser = await chromium.launch({ executablePath: exe, headless: true });
 

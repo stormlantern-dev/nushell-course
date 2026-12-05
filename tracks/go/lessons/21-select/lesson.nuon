@@ -1,0 +1,7 @@
+{
+  title: "select, timeouts and done channels"
+  files: ["selects.go"]
+  run: "go build"
+  hint: "`WithTimeout`: run `f` in a goroutine that sends its result on `make(chan int, 1)` (the buffer lets it finish even when nobody is listening any more), then `select` on that channel and `time.After(d)`. `FirstOf`: one goroutine per channel, all sending to one `out` channel, and a `done` channel you close on return so the losers give up."
+  check: { kind: "test" }
+}

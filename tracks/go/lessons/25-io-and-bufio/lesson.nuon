@@ -1,0 +1,7 @@
+{
+  title: "io.Reader, io.Writer and bufio"
+  files: ["textio.go"]
+  run: "go build"
+  hint: "In `Count`, wrap `r` in a `&CountingReader{R: r}`, scan that with `bufio.NewScanner`, raise the line limit with `sc.Buffer(make([]byte, 64*1024), 1<<20)`, and return `sc.Err()` at the end. `UpperWriter.Write` writes `bytes.ToUpper(p)` but returns `len(p)`."
+  check: { kind: "test" }
+}

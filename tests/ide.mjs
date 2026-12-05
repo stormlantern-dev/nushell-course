@@ -1,0 +1,116 @@
+// The Go track's page in a real browser, driven like a learner:
+// boot, lesson 1 opens in the editor by itself, a failing Check, the
+// solution typed into the editor, Run, a passing Check; then a reload: the
+// progress and the edited file are still there (localStorage → ~/course).
+//
+//   nu scripts/build-site.nu --track go && node tests/ide.mjs [--browser chromium|firefox] [--exe PATH]
+//
+// Prints timings and fails on any console error or page error.
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { chromium, firefox } from "playwright-core";
+
+const args = process.argv.slice(2);
+const opt = (name, def) => (args.includes(name) ? args[args.indexOf(name) + 1] : def);
+const which = opt("--browser", "chromium");
+const exe = opt("--exe", which === "firefox" ? "/usr/bin/firefox" : "/usr/bin/chromium");
+const root = new URL("..", import.meta.url).pathname;
+const port = 19500 + Math.floor(Math.random() * 300);
+const SOLUTION = readFileSync(root + "tracks/go/lessons/01-hello/solution/main.go", "utf8");
+
+const server = spawn(process.execPath, [root + "scripts/serve.mjs", root + "dist/go", "--port", String(port)], { stdio: ["ignore", "pipe", "inherit"] });
+await new Promise((r) => server.stdout.once("data", r));
+// Firefox over WebDriver BiDi (channel moz-firefox), as tests/browser.mjs.
+const browser = which === "firefox"
+  ? await firefox.launch({ executablePath: exe, headless: true, channel: "moz-firefox" })
+  : await chromium.launch({ executablePath: exe, headless: true });
+const errors = [];
+const result = { browser: which };
+
+const screen = () => {
+  const b = window.__term?.buffer.active;
+  if (!b) return "";
+  const out = [];
+  for (let i = 0; i < b.length; i++) out.push(b.getLine(i).translateToString(true));
+  return out.join("\n");
+};
+// Wait until the terminal shows `text` more often than `before` times.
+async function waitText(page, text, before, ms) {
+  await page.waitForFunction(([fn, t, n]) => new Function(`return (${fn})()`)().split(t).length - 1 > n, [screen.toString(), text, before], { timeout: ms, polling: 200 });
+}
+const count = async (page, text) => (await page.evaluate(screen)).split(text).length - 1;
+
+try {
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  const page = await context.newPage();
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("pageerror", (e) => errors.push(String(e)));
+  const t0 = Date.now();
+  await page.goto(`http://localhost:${port}/`);
+
+  // Boot: the banner, then lesson 1 opened by the page.
+  await waitText(page, "Welcome to the Go course!", 0, 120000);
+  result.welcomeMs = Date.now() - t0;
+  await waitText(page, "Your files", 0, 60000);
+  await page.waitForFunction(() => window.__editor?.getModel()?.getValue().includes("Hello, world!"), null, { timeout: 30000 });
+  result.lessonOpenMs = Date.now() - t0;
+  result.title = await page.textContent("#lesson-title");
+  result.paneHasCode = await page.evaluate(() => !!document.querySelector("#lesson-body pre.code"));
+
+  // A failing check.
+  let t = Date.now();
+  let n = await count(page, "Not yet");
+  await page.click("#btn-check");
+  await waitText(page, "Not yet", n, 300000);
+  result.firstCheckMs = Date.now() - t;
+
+  // Type the solution, run it, check it.
+  await page.evaluate((s) => window.__editor.getModel().setValue(s), SOLUTION);
+  t = Date.now();
+  n = await count(page, "I am learning Go in my browser.");
+  await page.click("#btn-run");
+  await waitText(page, "I am learning Go in my browser.", n, 300000);
+  result.runMs = Date.now() - t;
+  t = Date.now();
+  await page.click("#btn-check");
+  await waitText(page, "Correct", 0, 300000);
+  result.passingCheckMs = Date.now() - t;
+  await page.waitForTimeout(1500); // the debounced localStorage copy
+  const stored = await page.evaluate(() => ({ progress: localStorage.getItem("lessons/go/progress"), files: localStorage.getItem("lessons/go/files") }));
+  result.progress = JSON.parse(stored.progress);
+  const files = JSON.parse(stored.files);
+  if (!files.files["01-hello/main.go"]?.includes("I am learning Go")) throw new Error("the edited file is not in localStorage: " + stored.files.slice(0, 300));
+  if (Object.keys(files.files).some((p) => !/\.(go|mod|txt|log|md)$/.test(p))) throw new Error("non-text files stored: " + Object.keys(files.files));
+  result.storedFiles = Object.keys(files.files);
+  if (!result.progress.passed.includes(1)) throw new Error("progress not stored");
+
+  // Reload: progress and file come back.
+  t = Date.now();
+  await page.reload();
+  await waitText(page, "Welcome back: 1 of", 0, 120000);
+  await page.waitForFunction(() => document.querySelector("#lesson-title")?.textContent.startsWith("2."), null, { timeout: 60000 });
+  await page.selectOption("#lesson-select", "1");
+  await page.waitForFunction(() => window.__editor?.getModel()?.getValue().includes("I am learning Go"), null, { timeout: 60000 });
+  result.reloadRestoreMs = Date.now() - t;
+  result.doneShown = await page.isVisible("#lesson-done");
+
+  // Narrow screen: one pane at a time.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.click('#pane-switch button[data-pane="code"]');
+  result.narrow = await page.evaluate(() => ({
+    lessonHidden: getComputedStyle(document.querySelector("#lesson-pane")).display === "none",
+    editorShown: getComputedStyle(document.querySelector("#editor-pane")).display !== "none",
+  }));
+  await page.screenshot({ path: root + "build/ide-narrow.png" });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: root + "build/ide-desktop.png" });
+  result.marks = await page.evaluate(() => window.__course.marks);
+  result.consoleErrors = errors;
+  console.log(JSON.stringify(result, null, 2));
+  if (errors.length) throw new Error("console errors: " + errors.join(" | "));
+  console.log("ok");
+} finally {
+  await browser.close();
+  server.kill();
+}

@@ -1,0 +1,7 @@
+{
+  title: "Goroutines and WaitGroups"
+  files: ["parallel.go"]
+  run: "go build"
+  hint: "Give every goroutine its own slot to write to: `partial := make([]int, parts)`, goroutine `i` sets `partial[i]`, and after `wg.Wait()` you add up `partial`. Chunk `i` runs from `i*len(nums)/parts` to `(i+1)*len(nums)/parts`."
+  check: { kind: "test" }
+}

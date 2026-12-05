@@ -1,0 +1,7 @@
+{
+  title: "Pointers"
+  files: ["swap.go", "stack.go", "list.go"]
+  run: "go build"
+  hint: "`*a, *b = *b, *a` swaps through the pointers. The stack's top is the end of `s.items`: `Pop` reads `s.items[len(s.items)-1]`, then shortens the slice. In `Append`, an empty list has `l.head == nil`; otherwise walk `n.Next` until it is nil."
+  check: { kind: "test" }
+}

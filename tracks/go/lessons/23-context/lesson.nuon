@@ -1,0 +1,7 @@
+{
+  title: "context: cancellation and deadlines"
+  files: ["process.go"]
+  run: "go build"
+  hint: "Loop over a `select` with two cases: `<-ctx.Done()` returns what you have and `ctx.Err()`; `job, ok := <-jobs` returns the results and `nil` when `ok` is false, and appends `job * 2` otherwise."
+  check: { kind: "test" }
+}

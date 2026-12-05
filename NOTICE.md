@@ -1,9 +1,10 @@
 # Notice
 
 The course's own code and text (`web/`, `scripts/`, `tests/`,
-`image/rootfs/`) are MIT-licensed: see [LICENSE](LICENSE).
+`tracks/`, including the Go lessons) are MIT-licensed: see
+[LICENSE](LICENSE).
 
-The built site (`dist/`) also ships other people's software, each under its
+The built sites (`dist/<track>/`) also ship other people's software, each under its
 own license. Distributing the site distributes these binaries too.
 
 ## In the page
@@ -13,21 +14,25 @@ own license. Distributing the site distributes these binaries too.
 | unkernel JavaScript SDK (`vendor/unkernel/*.mjs`) | 0.3.0-261202-b033dc7 | MIT | https://github.com/pithings/unkernel/tree/v0.3.0-261202-b033dc7 |
 | unkernel kernel bundle (`vendor/unkernel/unkernel.wasm`): Linux 7.3.4 with unkernel's `arch/wasm` patches, the kwemu aarch64 emulator, and a small base system (Alpine's static busybox, unkernel's tools) | 0.3.0-261202-b033dc7 | GPL-2.0-only (Linux, busybox); GPL-2.0-or-later (unkernel's own code) | same tag; kernel patches in `kernel/patches/linux`, build with `./setup.sh` |
 | ghostty-web (`vendor/ghostty-web/`), including Ghostty's VT parser compiled to wasm | 0.4.0 | MIT | https://github.com/coder/ghostty-web, https://github.com/ghostty-org/ghostty |
+| Monaco Editor (`vendor/monaco/`, Go track only; its AMD build without the TypeScript, CSS, HTML and JSON language services) | 0.58.0 | MIT (`vendor/monaco/LICENSE`); bundled third-party code in `vendor/monaco/ThirdPartyNotices.txt` | https://github.com/microsoft/monaco-editor |
 | JetBrainsMono Nerd Font Mono (`fonts/`, subset to woff2 by `scripts/build-font.nu`): JetBrains Mono with the Nerd Fonts glyph set | Nerd Fonts 3.5.1 | SIL Open Font License 1.1 (`fonts/OFL.txt`) | https://github.com/ryanoasis/nerd-fonts, https://github.com/JetBrains/JetBrainsMono |
 
 unkernel's own notices for third-party code are in
 `vendor/unkernel/THIRD-PARTY.md`, and its licenses in
 `vendor/unkernel/LICENSE` (GPL-2.0) and `vendor/unkernel/LICENSE-MIT`.
 
-## In the course image (`distros/course.erofs`)
+## In the course images (`distros/course-<h>.erofs`)
 
-The image is unkernel's Alpine Linux 3.24.4 image
-(`alpine-3.24.4-aa1e8647561e5a49`) with Nushell and the course files added.
-No other packages are added or removed.
+Each track's image is unkernel's Alpine Linux 3.24.4 image
+(`alpine-3.24.4-aa1e8647561e5a49`) with Nushell and the course files
+added; the Go track's also has the Go toolchain and a Go build cache made
+from it (compiled standard library packages, Go's own code). No Alpine
+packages are added or removed.
 
 | Component | Version | License |
 | --- | --- | --- |
 | Nushell (`/usr/bin/nu`, the official static `aarch64-unknown-linux-musl` release build, symbol table stripped) | 0.117.0 | MIT (`/usr/share/licenses/nushell/LICENSE`); its Rust dependencies keep their own licenses |
+| Go (`/usr/local/go`, Go track only: the official `linux/arm64` release with `api/`, `doc/`, `misc/`, `test/`, `src/cmd/`, test files, testdata and the cgo, fix and preprofile tools removed, binaries stripped) | 1.27.4 | BSD-3-Clause (`/usr/local/go/LICENSE`, `/usr/local/go/PATENTS`) |
 | alpine-baselayout, alpine-baselayout-data | 3.7.2-r1 | GPL-2.0-only |
 | alpine-keys | 2.6-r0 | MIT |
 | alpine-release | 3.24.4-r0 | MIT |
@@ -47,7 +52,8 @@ Package versions and licenses are read from the image's
 `/lib/apk/db/installed`. Alpine's sources for these packages are in
 [aports](https://gitlab.alpinelinux.org/alpine/aports) (branch `3.24-stable`)
 and on Alpine's distfiles mirrors; Nushell's at
-https://github.com/nushell/nushell/tree/0.117.0.
+https://github.com/nushell/nushell/tree/0.117.0; Go's at
+https://go.dev/dl/go1.27.4.src.tar.gz.
 
 ## GPL source code
 

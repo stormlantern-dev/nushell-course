@@ -27,7 +27,7 @@ const base = opt("--base", "/");
 const prefix = base.replace(/\/+$/, "");
 const port = 18000 + Math.floor(Math.random() * 1000);
 
-const server = spawn(process.execPath, ["scripts/serve.mjs", "dist", "--port", String(port), "--log", ...(prefix ? ["--prefix", prefix] : []), ...(isolate ? ["--isolate"] : [])], {
+const server = spawn(process.execPath, ["scripts/serve.mjs", "dist/nushell", "--port", String(port), "--log", ...(prefix ? ["--prefix", prefix] : []), ...(isolate ? ["--isolate"] : [])], {
   stdio: ["ignore", "pipe", "inherit"],
 });
 // The first line says the server is up; then one JSON line per response.

@@ -1,9 +1,10 @@
-# On a pushed tag v*: build the course image and the static site, test the
-# lessons, and attach the site to the GitHub release of that tag as
-#   nushell-course-site.tar.gz   dist/'s contents at the archive root
-#   SHA256SUMS                   its SHA-256
+# On a pushed tag v*: for every track (tracks/<track>/), build the course
+# image and the static site, test the lessons, and attach the site to the
+# GitHub release of that tag as
+#   <track>-course-site.tar.gz          dist/<track>/'s contents at the archive root
+#   <track>-course-site.tar.gz.sha256   its SHA-256
 # The blog's deploy downloads a pinned release asset and unpacks it at
-# lessons/nushell/ (see README.md, "Hosting").
+# lessons/<track>/ (see README.md, "Hosting").
 name: release
 
 #
@@ -18,7 +19,11 @@ on:
     branches: [main]
     paths:
       - "image/**"
+      - "tracks/*/rootfs/**"
+      - "tracks/*/lessons/**"
+      - "tracks/*/track.nuon"
       - "scripts/build-image.nu"
+      - "scripts/warm-go-cache.mjs"
       - "scripts/image-key.nu"
       - ".github/workflows/release.yml"
 
@@ -27,8 +32,14 @@ permissions:
 
 jobs:
   site:
+    strategy:
+      fail-fast: false
+      matrix:
+        track: [nushell, go]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The Go image builds every lesson inside the emulated guest to fill
+    # its build cache (NOTES.md, "Go in the guest").
+    timeout-minutes: 120
     env:
       # Bump to force a fresh image build (README: "Image cache").
       IMAGE_CACHE_VERSION: "v1"
@@ -53,58 +64,63 @@ jobs:
       - run: npm ci
 
       - name: Test the lessons
-        run: nu tests/lessons.nu
+        run: nu tracks/${{ matrix.track }}/test-lessons.nu
 
-      # The image (about 4 min: zstd level 22) only changes with its inputs:
-      # scripts/image-key.nu hashes them (build script, image pins, every
-      # file under image/rootfs/), so a release that changes only the page,
-      # the font or the link card reuses the cached image. The build is
-      # reproducible, so a cached image is the image a build would make.
+      # The image (Nushell: about 4 min, zstd level 22; Go: longer) only
+      # changes with its inputs: scripts/image-key.nu hashes them (build
+      # scripts, image pins, the track's settings, rootfs and lessons), so a
+      # release that changes only the page, the font or the link card
+      # reuses the cached image. The build is reproducible, so a cached
+      # image is the image a build would make.
       - name: Image cache key
         id: image-key
-        run: echo "key=course-image-${IMAGE_CACHE_VERSION}-$(nu scripts/image-key.nu)" >> "$GITHUB_OUTPUT"
+        run: echo "key=course-image-${IMAGE_CACHE_VERSION}-${{ matrix.track }}-$(nu scripts/image-key.nu --track ${{ matrix.track }})" >> "$GITHUB_OUTPUT"
 
       - name: Restore the image
         id: image-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/course.erofs
+          path: build/${{ matrix.track }}.erofs
           key: ${{ steps.image-key.outputs.key }}
 
       - name: Build the image (podman, preinstalled on the runner)
         if: steps.image-cache.outputs.cache-hit != 'true'
-        run: nu scripts/build-image.nu
+        run: nu scripts/build-image.nu --track ${{ matrix.track }}
 
       - name: Image in use
         run: |
           echo "cache hit: ${{ steps.image-cache.outputs.cache-hit }}"
-          sha256sum build/course.erofs
+          sha256sum build/${{ matrix.track }}.erofs
 
       - name: Boot the image and drive the course
-        run: node tests/guest.mjs
+        run: node tests/guest.mjs --track ${{ matrix.track }}
 
       - name: Build the site (link preview tags for where the blog serves it)
         if: startsWith(github.ref, 'refs/tags/v')
-        run: nu scripts/build-site.nu --site-url "https://blog.stormlantern.nl/lessons/nushell/"
+        run: nu scripts/build-site.nu --track ${{ matrix.track }} --site-url-from-track
 
-      - name: Pack dist/ (reproducible archive)
+      - name: Pack dist/<track>/ (reproducible archive)
         if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          ASSET: ${{ matrix.track }}-course-site.tar.gz
         run: |
           tar --sort=name --mtime='@1796342400' --owner=0 --group=0 --numeric-owner \
-            -C dist -cf - . | gzip -n -9 > nushell-course-site.tar.gz
-          sha256sum nushell-course-site.tar.gz > SHA256SUMS
-          cat SHA256SUMS
-          tar -tzvf nushell-course-site.tar.gz
+            -C "dist/${{ matrix.track }}" -cf - . | gzip -n -9 > "$ASSET"
+          sha256sum "$ASSET" > "$ASSET.sha256"
+          cat "$ASSET.sha256"
+          tar -tzvf "$ASSET"
 
+      # Both tracks' jobs attach to the same release: whichever comes first
+      # creates it, the other uploads to it.
       - name: Attach to the release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ matrix.track }}-course-site.tar.gz
         run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" nushell-course-site.tar.gz SHA256SUMS --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" nushell-course-site.tar.gz SHA256SUMS \
-              --verify-tag --title "$GITHUB_REF_NAME" \
-              --notes "Static site of the Nushell course. Unpack nushell-course-site.tar.gz into any directory of a static host (e.g. the blog's lessons/nushell/); check it against SHA256SUMS."
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes "Static sites of the course tracks. Unpack <track>-course-site.tar.gz into any directory of a static host (e.g. the blog's lessons/<track>/); check it against <track>-course-site.tar.gz.sha256." \
+              || gh release view "$GITHUB_REF_NAME" >/dev/null
           fi
+          gh release upload "$GITHUB_REF_NAME" "$ASSET" "$ASSET.sha256" --clobber

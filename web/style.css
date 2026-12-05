@@ -7,6 +7,9 @@
   --subtext: #a6adc8;
   --overlay: #6c7086;
   --surface: #45475a;
+  --surface0: #313244;
+  --blue: #89b4fa;
+  --peach: #fab387;
   --mauve: #cba6f7;
   --red: #f38ba8;
   --green: #a6e3a1;
@@ -41,12 +44,100 @@ header {
 main {
   flex: 1;
   min-height: 0;
-  padding: 0.5rem;
+  display: flex;
   background: var(--base);
 }
 
+#work { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#work[hidden] { display: none; }
+#terminal-pane { flex: 1; min-height: 0; padding: 0.5rem; }
+
 /* touch-action: swipes scroll the terminal (main.js), not the page. */
 #terminal { width: 100%; height: 100%; touch-action: none; }
+
+/* ---- The IDE layout (ide.js): lesson | editor over terminal ---- */
+#pane-switch { display: none; gap: 2px; }
+#lesson-pane {
+  width: clamp(18rem, 36%, 34rem);
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--surface0);
+  background: var(--mantle);
+  min-height: 0;
+}
+#lesson-pane[hidden] { display: none; }
+.lesson-nav { display: flex; gap: 0.25rem; padding: 0.5rem; border-bottom: 1px solid var(--surface0); }
+.lesson-nav select { flex: 1; min-width: 0; }
+#lesson-title { margin: 0; padding: 0.75rem 1rem 0.25rem; font-size: 1.15rem; color: var(--mauve); }
+#lesson-pane .done { margin: 0 1rem; color: var(--green); font-size: 0.85rem; }
+#lesson-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 1rem 1rem;
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+#lesson-body h2, #lesson-body h3 { color: var(--blue); font-size: 1rem; margin: 1.25rem 0 0.4rem; }
+#lesson-body code { font-family: "JetBrainsMono NFM", ui-monospace, monospace; font-size: 0.88em; color: var(--peach); }
+#lesson-body pre.code {
+  font-family: "JetBrainsMono NFM", ui-monospace, monospace;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  padding: 0.6rem 0.75rem;
+  background: var(--base);
+  border: 1px solid var(--surface0);
+  border-radius: 6px;
+  overflow-x: auto;
+  white-space: pre;
+  tab-size: 4;
+}
+#lesson-body a { color: var(--blue); }
+#lesson-body strong { color: var(--text); }
+#lesson-body ul { padding-left: 1.2rem; }
+.lesson-actions { display: flex; gap: 0.5rem; padding: 0.6rem 1rem; border-top: 1px solid var(--surface0); }
+
+button, select {
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--text);
+  background: var(--base);
+  border: 1px solid var(--surface);
+  border-radius: 6px;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+}
+button:hover, select:hover { border-color: var(--mauve); }
+button.primary { background: var(--mauve); color: var(--crust); border-color: var(--mauve); font-weight: 600; }
+button.primary:hover { filter: brightness(1.08); }
+
+#work.ide { --term: 38%; }
+#work.ide #editor-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+#work.ide #terminal-pane { flex: 0 0 var(--term); }
+#work.ide.term-hidden #terminal-pane, #work.ide.term-hidden #splitter { display: none; }
+#editor-pane[hidden] { display: none !important; }
+.editor-bar { display: flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.5rem; background: var(--mantle); border-bottom: 1px solid var(--surface0); }
+#tabs { flex: 1; display: flex; gap: 2px; overflow-x: auto; }
+.tab { border-radius: 6px 6px 0 0; border-bottom: none; color: var(--subtext); font-family: "JetBrainsMono NFM", ui-monospace, monospace; }
+.tab.active { color: var(--text); border-color: var(--mauve); }
+.tab.dirty::after { content: " ●"; color: var(--peach); }
+#editor { flex: 1; min-height: 0; }
+#editor-empty { position: absolute; inset: 3rem 0 auto; text-align: center; color: var(--overlay); }
+#editor-empty[hidden] { display: none; }
+#splitter { flex: 0 0 6px; cursor: row-resize; background: var(--mantle); border-top: 1px solid var(--surface0); touch-action: none; }
+#splitter:hover { background: var(--surface0); }
+#splitter[hidden] { display: none; }
+
+/* Narrow screens: one pane at a time, picked in the header. */
+@media (max-width: 860px) {
+  body:has(#lesson-pane:not([hidden])) #pane-switch { display: flex; }
+  #lesson-pane:not([hidden]) { width: 100%; border-right: none; }
+  body[data-pane="code"] #lesson-pane, body[data-pane="terminal"] #lesson-pane { display: none; }
+  body[data-pane="lesson"] #work.ide { display: none; }
+  body[data-pane="code"] #work.ide #terminal-pane, body[data-pane="code"] #work.ide #splitter { display: none; }
+  body[data-pane="terminal"] #work.ide #editor-pane, body[data-pane="terminal"] #work.ide #splitter { display: none !important; }
+  body[data-pane="terminal"] #work.ide #terminal-pane { flex: 1; }
+  #pane-switch button[aria-pressed="true"] { background: var(--mauve); color: var(--crust); }
+}
 
 /* Key bar for touch screens (main.js, installKeyBar). The viewport meta
    tag's interactive-widget=resizes-content shrinks the page when the soft

@@ -1,16 +1,18 @@
 #!/usr/bin/env nu
-# Build build/course.erofs: unkernel's stock Alpine image plus Nushell and
-# the course files (image/rootfs/), repacked as a zstd erofs image with
-# unkernel's distro header.
+# Build a track's course image, build/<track>.erofs: unkernel's stock
+# Alpine image plus Nushell, the shared course files (tracks/common/rootfs/)
+# and the track's own (tracks/<track>/rootfs/), repacked as a zstd erofs
+# image with unkernel's distro header. The Go track also gets the Go
+# toolchain, its lessons, and a Go build cache made by building every
+# lesson inside the image itself (scripts/warm-go-cache.mjs).
 #
-#   nu scripts/build-image.nu
+#   nu scripts/build-image.nu                 # the nushell track
+#   nu scripts/build-image.nu --track go
 #
 # Needs podman (rootless is fine) and network access for the first run.
 # Inputs are pinned in image/pins.nuon and checked by SHA-256; the build is
 # reproducible (same inputs → same image bytes). Downloads are cached in
 # build/cache/.
-
-const CONTAINER = "nucourse-image-build"
 
 def sha256-of [path: path] { open --raw $path | hash sha256 }
 
@@ -26,8 +28,8 @@ def fetch-pinned [url: string, dest: path, sha: string] {
 }
 
 # Run a command in the build container; fail loudly.
-def --wrapped in-box [...cmd: string] {
-    let r = (podman exec $CONTAINER ...$cmd | complete)
+def --wrapped in-box [box: string, ...cmd: string] {
+    let r = (podman exec $box ...$cmd | complete)
     if $r.exit_code != 0 {
         error make { msg: $"in container: ($cmd | str join ' ')\n($r.stdout)($r.stderr)" }
     }
@@ -51,10 +53,44 @@ def distro-header [size: int, prefetch: int, distro: string, image: string] {
     bytes build ("KWDISTRO" | into binary) (do $le 1 4) (do $le 136 4) (do $le $size 8) (do $le $prefetch 8) (do $pad $distro 32) (do $pad $image 64) (do $le 0 8)
 }
 
-def main [] {
+# Hash of every file under `dirs` (path relative to the repo and content).
+def tree-hash [root: path, dirs: list<path>] {
+    $dirs
+    | each {|d| glob ($d | path join "**" "*") --no-dir }
+    | flatten
+    | sort
+    | each {|f| $"($f | path relative-to $root)\n(sha256-of $f)\n" }
+    | str join
+    | hash sha256
+}
+
+# Pack /stage into /out/<name> in the container, then add the distro header
+# and copy the image to `dest`.
+def pack [box: string, opts: list<string>, track: record, image_id: string, dest: path] {
+    (in-box $box mkfs.erofs --quiet ...$opts -L kwroot $"-U($track.uuid)" /out/image.erofs /stage) | ignore
+    rm -f $dest
+    podman cp $"($box):/out/image.erofs" $dest
+    # The distro header. The whole image is the prefetch: a boot reads most
+    # of it anyway, and one request beats hundreds of range reads.
+    let body = (open --raw $dest)
+    let size = ($body | bytes length)
+    let header = (distro-header $size $size $track.distro $image_id)
+    $header | bytes add --end ($body | bytes at 136..) | save --raw --force $"($dest).tmp"
+    mv -f $"($dest).tmp" $dest
+    $size
+}
+
+def main [
+    --track: string = "nushell"
+    --lessons: path   # another lessons directory (trying the build with a few lessons)
+] {
     let root = ($env.FILE_PWD | path dirname)
     cd $root
     let pins = (open image/pins.nuon)
+    let tdir = ($root | path join tracks $track)
+    if not ($tdir | path join track.nuon | path exists) { error make { msg: $"no track ($track) in tracks/" } }
+    let t = (open ($tdir | path join track.nuon))
+    let box = $"course-image-build-($track)"
     mkdir build/cache
 
     # 1. Inputs, verified against the pins.
@@ -62,78 +98,120 @@ def main [] {
     fetch-pinned $"https://github.com/pithings/unkernel/releases/download/v($pins.alpine.unkernel_version)/($pins.alpine.file)" $alpine $pins.alpine.sha256
     let nu_tgz = $"build/cache/nu-($pins.nushell.version)-aarch64-unknown-linux-musl.tar.gz"
     fetch-pinned $pins.nushell.url $nu_tgz $pins.nushell.sha256
+    let go_tgz = $"build/cache/go($pins.go.version).linux-arm64.tar.gz"
+    if $t.go { fetch-pinned $pins.go.url $go_tgz $pins.go.sha256 }
 
-    # The image id names the inputs: Alpine image, Nushell, the course tree,
-    # and how it is packed.
-    let tree_hash = (
-        glob image/rootfs/**/* --no-dir
-        | sort
-        | each {|f| $"($f | path relative-to $root)\n(sha256-of $f)\n" }
-        | str join
-        | hash sha256
-    )
-    let id_hash = ([$pins.alpine.sha256 $pins.nushell.sha256 $tree_hash ($pins.erofs_opts | to nuon) ($pins.builder | to nuon)] | str join "\n" | hash sha256 | str substring 0..15)
-    let image_id = $"($pins.distro)-($pins.nushell.version)-($id_hash)"
+    # The image id names the inputs: Alpine image, Nushell (and Go), the
+    # course trees, the build scripts, and how it is packed.
+    let lessons_dir = ($lessons | default $"tracks/($track)/lessons")
+    let trees = [tracks/common/rootfs $"tracks/($track)/rootfs"] | append (if $t.go { [$lessons_dir] } else { [] })
+    let parts = [
+        $pins.alpine.sha256 $pins.nushell.sha256 (tree-hash $root $trees) ($pins.erofs_opts | to nuon) ($pins.builder | to nuon)
+        ($t | reject site | to nuon)
+    ] | append (if $t.go { [$pins.go.sha256 (sha256-of scripts/warm-go-cache.mjs)] } else { [] })
+    let id_hash = ($parts | str join "\n" | hash sha256 | str substring 0..15)
+    let image_id = $"($t.distro)-($pins.nushell.version)-($id_hash)"
     print $"image id: ($image_id)"
+    let dest = $"build/($track).erofs"
 
     # 2. A throwaway container with erofs-utils (zstd) and an aarch64 strip.
-    podman rm --force $CONTAINER | complete | ignore
-    podman run --detach --name $CONTAINER --network host $pins.builder.image sleep infinity | ignore
+    podman rm --force $box | complete | ignore
+    podman run --detach --name $box --network host $pins.builder.image sleep infinity | ignore
     try {
-        in-box sh -c "apt-get update -qq" | ignore
-        in-box env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ...$pins.builder.packages | ignore
-        in-box mkdir -p /in /out | ignore
-        podman cp $alpine $"($CONTAINER):/in/alpine.erofs"
-        podman cp $nu_tgz $"($CONTAINER):/in/nu.tar.gz"
-        podman cp image/rootfs $"($CONTAINER):/in/rootfs"
+        in-box $box sh -c "apt-get update -qq" | ignore
+        in-box $box env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ...$pins.builder.packages | ignore
+        in-box $box mkdir -p /in /out | ignore
+        podman cp $alpine $"($box):/in/alpine.erofs"
+        podman cp $nu_tgz $"($box):/in/nu.tar.gz"
+        podman cp tracks/common/rootfs $"($box):/in/common"
+        podman cp $"tracks/($track)/rootfs" $"($box):/in/rootfs"
 
         # 3. The stock tree, as root inside the container so that owners
         # (root, and uid 1000 for /home/user) survive.
-        in-box fsck.erofs --extract=/stage /in/alpine.erofs | ignore
+        in-box $box fsck.erofs --extract=/stage /in/alpine.erofs | ignore
 
         # 4. Nushell, stripped of its symbol table (82 → 47 MB).
-        in-box tar -xzf /in/nu.tar.gz -C /in --strip-components=1 $"nu-($pins.nushell.version)-aarch64-unknown-linux-musl/nu" $"nu-($pins.nushell.version)-aarch64-unknown-linux-musl/LICENSE" | ignore
-        in-box aarch64-linux-gnu-strip -o /stage/usr/bin/nu /in/nu | ignore
-        in-box chmod 755 /stage/usr/bin/nu | ignore
-        in-box mkdir -p /stage/usr/share/licenses/nushell | ignore
-        in-box cp /in/LICENSE /stage/usr/share/licenses/nushell/LICENSE | ignore
-        in-box sh -c "grep -qx /usr/bin/nu /stage/etc/shells || echo /usr/bin/nu >> /stage/etc/shells" | ignore
+        in-box $box tar -xzf /in/nu.tar.gz -C /in --strip-components=1 $"nu-($pins.nushell.version)-aarch64-unknown-linux-musl/nu" $"nu-($pins.nushell.version)-aarch64-unknown-linux-musl/LICENSE" | ignore
+        in-box $box aarch64-linux-gnu-strip -o /stage/usr/bin/nu /in/nu | ignore
+        in-box $box chmod 755 /stage/usr/bin/nu | ignore
+        in-box $box mkdir -p /stage/usr/share/licenses/nushell | ignore
+        in-box $box cp /in/LICENSE /stage/usr/share/licenses/nushell/LICENSE | ignore
+        in-box $box sh -c "grep -qx /usr/bin/nu /stage/etc/shells || echo /usr/bin/nu >> /stage/etc/shells" | ignore
 
         # 5. The course files: root-owned, read-only for the learner, except
-        # the user's own config directory.
-        in-box chown -R 0:0 /in/rootfs | ignore
-        in-box chmod -R u=rwX,go=rX /in/rootfs | ignore
-        in-box cp -a /in/rootfs/. /stage/ | ignore
-        in-box chown -R 1000:1000 /stage/home/user | ignore
+        # the user's own home directory.
+        for src in [/in/common /in/rootfs] {
+            in-box $box chown -R 0:0 $src | ignore
+            in-box $box chmod -R u=rwX,go=rX $src | ignore
+            in-box $box cp -a $"($src)/." /stage/ | ignore
+        }
 
-        # 6. Identity: a distro name of its own keeps a data disk's changes
-        # apart from stock Alpine's, and the image id names this build.
-        in-box sh -c $"printf '%s\\n' ($pins.distro) > /stage/usr/lib/kw-distro" | ignore
-        in-box sh -c $"printf '%s\\n' ($image_id) > /stage/usr/lib/kw-image" | ignore
+        # 6. Go: the toolchain without what the course never runs (the
+        # compiler's own sources, tests, cgo, API lists), stripped, and the
+        # lessons.
+        if $t.go {
+            podman cp $go_tgz $"($box):/in/go.tar.gz"
+            in-box $box tar -xzf /in/go.tar.gz -C /stage/usr/local | ignore
+            let prune = "cd /stage/usr/local/go && rm -rf api doc misc test src/cmd pkg/tool/linux_arm64/cgo pkg/tool/linux_arm64/fix pkg/tool/linux_arm64/preprofile && find src -name testdata -type d -prune -exec rm -rf {} + && find src -name '*_test.go' -delete"
+            in-box $box sh -c $prune | ignore
+            in-box $box sh -c "for f in /stage/usr/local/go/bin/* /stage/usr/local/go/pkg/tool/linux_arm64/*; do aarch64-linux-gnu-strip $f; done" | ignore
+            # Settings for every go command, not only the course shell: no
+            # cgo (no C compiler here), no toolchain or module downloads (no
+            # network), no telemetry.
+            in-box $box sh -c "printf '\\n# Go course image\\nCGO_ENABLED=0\\nGOTOOLCHAIN=local\\nGOPROXY=off\\nGOSUMDB=off\\n' >> /stage/usr/local/go/go.env" | ignore
+            in-box $box sh -c "ln -sf ../local/go/bin/go /stage/usr/bin/go && ln -sf ../local/go/bin/gofmt /stage/usr/bin/gofmt" | ignore
+            podman cp $lessons_dir $"($box):/stage/opt/training/lessons"
+            in-box $box sh -c "chown -R 0:0 /stage/opt/training/lessons && chmod -R u=rwX,go=rX /stage/opt/training/lessons" | ignore
+        }
+        in-box $box chown -R 1000:1000 /stage/home/user | ignore
 
-        # 7. Pack. zstd with 1 MiB physical clusters compresses the nu binary
-        # close to plain zstd; fixed time and UUID make it reproducible.
-        (in-box mkfs.erofs --quiet ...$pins.erofs_opts
-            -L kwroot $"-T($pins.source_date_epoch)" --all-time $"-U($pins.uuid)"
-            /out/course.erofs /stage) | ignore
-        rm -f build/course.erofs
-        podman cp $"($CONTAINER):/out/course.erofs" build/course.erofs
+        # 7. Identity: a distro name of its own keeps a data disk's changes
+        # apart from other images, and the image id names this build.
+        in-box $box sh -c $"printf '%s\\n' ($t.distro) > /stage/usr/lib/kw-distro" | ignore
+        in-box $box sh -c $"printf '%s\\n' ($image_id) > /stage/usr/lib/kw-image" | ignore
+
+        let epoch = $pins.source_date_epoch
+        if not $t.go {
+            # 8. Pack. zstd with 1 MiB physical clusters compresses the nu
+            # binary close to plain zstd; fixed time and UUID make it
+            # reproducible.
+            let size = (pack $box [...$pins.erofs_opts $"-T($epoch)" --all-time] $t $image_id $dest)
+            print $"packed ($size | into filesize)"
+        } else {
+            # 8a. A quick first pack, to boot and fill the build cache with
+            # every package the lessons build, inside the guest itself (its
+            # compiler and paths are what the cache entries are keyed by).
+            let warm_img = $"build/($track)-warm.erofs"
+            pack $box ["-zzstd,level=3" $"-T($epoch)" --all-time] $t $"($image_id)-warm" $warm_img | ignore
+            let out = ($root | path join build $"($track)-cache")
+            rm -rf $out
+            mkdir $out
+            node scripts/warm-go-cache.mjs $warm_img $out
+            podman cp $"($out)/go-build.tar" $"($box):/in/go-build.tar"
+            in-box $box sh -c "mkdir -p /stage/home/user/.cache && tar -xf /in/go-build.tar -C /stage/home/user/.cache && rm -f /stage/home/user/.cache/go-build/trim.txt && chown -R 1000:1000 /stage/home/user/.cache" | ignore
+            # Reproducible entries: each index entry ends in the time it was
+            # written (Go's cache.go: "v1 <id> <out> %20d %20d\n"); fix it.
+            let fixed = ($"($epoch)000000000" | fill --alignment right --width 20)
+            in-box $box sh -c $"find /stage/home/user/.cache/go-build -name '*-a' -exec sed -i -E 's/^\(v1 [0-9a-f]{64} [0-9a-f]{64} +[0-9]+ \).{20}$/\\1($fixed)/' {} +" | ignore
+            # Every file at the fixed time, the cache's in 2100: Go touches
+            # a cache entry when it is older than an hour and trims entries
+            # unused for 5 days. In the future, an entry is never touched
+            # (which on the image's overlay would copy it into memory) nor
+            # trimmed.
+            in-box $box sh -c $"find /stage -exec touch -h -d @($epoch) {} + && find /stage/home/user/.cache/go-build -exec touch -h -d @4102444800 {} +" | ignore
+            # 8b. The real pack, keeping those times.
+            let size = (pack $box [...$pins.erofs_opts $"-T($epoch)" --mkfs-time --preserve-mtime] $t $image_id $dest)
+            rm -f $warm_img
+            print $"packed ($size | into filesize)"
+        }
     } catch {|e|
-        podman rm --force $CONTAINER | complete | ignore
+        podman rm --force $box | complete | ignore
         error make { msg: $e.msg }
     }
-    podman rm --force $CONTAINER | complete | ignore
+    podman rm --force $box | complete | ignore
 
-    # 8. The distro header. The whole image is the prefetch: a boot reads
-    # most of it anyway (nu is most of the image), and one request beats
-    # hundreds of range reads.
-    let body = (open --raw build/course.erofs)
-    let size = ($body | bytes length)
-    let header = (distro-header $size $size $pins.distro $image_id)
-    $header | bytes add --end ($body | bytes at 136..) | save --raw --force build/course.erofs.tmp
-    mv -f build/course.erofs.tmp build/course.erofs
-
-    let sha = (sha256-of build/course.erofs)
-    { file: build/course.erofs, size: $size, sha256: $sha, image: $image_id } | to json | save --force build/course.json
-    print $"build/course.erofs ($size | into filesize) sha256 ($sha)"
+    let size = (ls $dest | get 0.size | into int)
+    let sha = (sha256-of $dest)
+    { track: $track, file: $dest, size: $size, sha256: $sha, image: $image_id } | to json | save --force $"build/($track).json"
+    print $"($dest) ($size | into filesize) sha256 ($sha)"
 }

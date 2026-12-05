@@ -1,25 +1,37 @@
-# Nushell course
+# Tech course
 
-An interactive [Nushell](https://www.nushell.sh/) course that runs entirely
-in your browser. The page boots a real Linux kernel compiled to
-WebAssembly ([unkernel](https://github.com/pithings/unkernel)), starts
-Nushell in it, and draws the terminal with
+Interactive developer courses that run entirely in your browser. The page
+boots a real Linux kernel compiled to WebAssembly
+([unkernel](https://github.com/pithings/unkernel)), starts
+[Nushell](https://www.nushell.sh/) in it, and draws the terminal with
 [ghostty-web](https://github.com/coder/ghostty-web). There is no server
 behind it: the host only serves static files, and nothing you type leaves
 the tab.
+
+Two tracks, each its own site and image:
+
+| Track | Layout | What runs in the guest |
+| --- | --- | --- |
+| [Nushell](tracks/nushell/) (11 lessons) | the terminal fills the page; `lesson` and `check { pipeline }` in Nushell | Nushell 0.117 |
+| [Go](tracks/go/) (28 lessons) | lesson pane, Monaco editor, terminal | Go 1.27 (`go run`, `go test`, `go vet`, `gofmt`), with Nushell as the shell |
 
 ```
 keypress → ghostty-web → pty.write() ─┐
                                       ▼
             Web Worker: unkernel (Linux 7.3 in wasm, aarch64 user space)
-                                      │  /usr/bin/nu + /opt/training/trainer.nu
+                                      │  /usr/bin/nu + /opt/training/trainer.nu (+ /usr/local/go)
                                       ▼
 ghostty-web renders ← term.write() ← pty.output
+
+Go track:  Monaco ── save via the guest ──▶ ~/course (a MemoryFs on the page, over 9p) ──▶ localStorage
 ```
 
-Inside, the course is plain Nushell: `lesson 1` shows lesson 1, and
-`check 1 { your pipeline }` runs your pipeline and compares its
-*structured* result with the expected one.
+In the Nushell track `check 1 { your pipeline }` runs your pipeline and
+compares its *structured* result with the expected one. In the Go track
+you edit files in the editor; **Run** types `go run .` into the terminal,
+and **Check** (`check`) runs the lesson's hidden tests on your code with
+`go test -json` and shows which pass. Your Go files are kept in the
+browser, so they survive a reload.
 
 [NOTES.md](NOTES.md) has what was measured and verified, the failure
 modes, and why things are built the way they are.
@@ -32,37 +44,44 @@ get a page that says what is missing.
 
 To build it: Node 24+, [Nushell](https://www.nushell.sh/) (the build
 scripts are Nushell; the tests expect the same version as the image,
-0.117.0), and podman (rootless is fine) for the image build.
+0.117.0), and podman (rootless is fine) for the image builds.
 
 ## Build and run
 
 ```nu
-npm ci                          # unkernel, ghostty-web, playwright-core (tests)
-nu scripts/build-image.nu       # build/course.erofs: Alpine + Nushell + course (~4 min; zstd level 22)
-nu scripts/build-site.nu        # dist/: the static site
-node scripts/serve.mjs dist     # http://localhost:8080/
+npm ci                                      # unkernel, ghostty-web, monaco-editor, playwright-core (tests)
+nu scripts/build-image.nu --track nushell   # build/nushell.erofs (~4 min; zstd level 22)
+nu scripts/build-image.nu --track go        # build/go.erofs (longer: fills Go's build cache inside the guest)
+nu scripts/build-site.nu                    # dist/<track>/ for every track
+node scripts/serve.mjs dist/go              # http://localhost:8080/
 ```
 
-`scripts/build-image.nu` downloads unkernel's Alpine image and Nushell's
-static aarch64 build (pinned by SHA-256 in
-[image/pins.nuon](image/pins.nuon), cached in `build/cache/`), extracts the
-image in a throwaway Debian container, adds Nushell and
-[image/rootfs/](image/rootfs/), and repacks it. The build is reproducible:
+`scripts/build-image.nu` downloads unkernel's Alpine image, Nushell's
+static aarch64 build and, for the Go track, Go's linux/arm64 release (all
+pinned by SHA-256 in [image/pins.nuon](image/pins.nuon), cached in
+`build/cache/`), extracts the image in a throwaway Debian container, adds
+Nushell, [tracks/common/rootfs/](tracks/common/rootfs/) and the track's
+`rootfs/`, and repacks it. For Go it also adds the toolchain (without its
+own sources, tests and cgo), the lessons, and a build cache: it boots a
+first pack of the image in Node and builds, vets and tests every lesson's
+solution inside the guest (`scripts/warm-go-cache.mjs`), so a learner's
+`go run` takes seconds instead of minutes. The builds are reproducible:
 the same inputs give the same image bytes.
 
 The terminal's font (JetBrainsMono Nerd Font Mono, subset to woff2) is
 committed in `web/fonts/`; `nu scripts/build-font.nu` rebuilds it from the
 pinned Nerd Fonts release.
 
-`dist/` is the whole site. Apart from `index.html`, `og-image.jpg`,
-`LICENSE` and `NOTICE.md`, every file sits in a directory named by a
-hash of its contents (`app-<h>/`, `fonts-<h>/`, `vendor/unkernel-<h>/`,
-`vendor/ghostty-web-<h>/`, `distros/course-<h>.erofs`), and `index.html`
-names exactly that set, so a browser never runs files of two deploys
-together; `build.json` lists the names. `--out` and `--image` build
-elsewhere or from another image. Copy `dist/` to any static host. It needs HTTP Range
-support for the image (every common static host has it) and no special
-headers (see Hosting).
+`dist/<track>/` is a whole site. Apart from `index.html`, `og-image.jpg`,
+`LICENSE` and `NOTICE.md`, every file sits in a directory named by a hash
+of its contents (`app-<h>/`, `fonts-<h>/`, `vendor/unkernel-<h>/`,
+`vendor/ghostty-web-<h>/`, `vendor/monaco-<h>/`,
+`distros/course-<h>.erofs`), and `index.html` names exactly that set, so a
+browser never runs files of two deploys together; `build.json` lists the
+names. `--out` and `--image` build elsewhere or from another image. Copy
+`dist/<track>/` to any static host. It needs HTTP Range support for the
+image (every common static host has it) and no special headers (see
+Hosting).
 
 Page parameters, for testing: `?shell=sh` (a POSIX shell instead of nu),
 `?worker=0` (kernel on the page's thread), `?mem=512` (guest MiB),
@@ -71,9 +90,12 @@ Page parameters, for testing: `?shell=sh` (a POSIX shell instead of nu),
 ## Tests
 
 ```nu
-nu tests/lessons.nu                          # every lesson's solution passes, wrong answers don't (host nu)
-node tests/guest.mjs                         # boot the image in Node, drive nu on a pty like a learner
-node tests/browser.mjs --browser chromium    # the page in a real browser, with timings
+nu tracks/nushell/test-lessons.nu            # every Nushell lesson's solution passes, wrong answers don't (host nu)
+nu tracks/go/test-lessons.nu                 # every Go lesson: solution passes, starter builds and fails, mutants caught (host Go, downloaded once)
+node tests/guest.mjs --track nushell         # boot the image in Node, drive nu on a pty like a learner
+node tests/guest.mjs --track go              # the same for Go: lesson, check, save, go run, check, with timings
+node tests/ide.mjs                           # the Go page in a real browser: editor, Run, Check, files kept across a reload
+node tests/browser.mjs --browser chromium    # the Nushell page in a real browser, with timings
 node tests/browser.mjs --browser firefox --isolate
 node tests/deploy.mjs --a <old site> --b <new site>   # a deploy while the old one is cached
 node tests/screenshots.mjs --label now      # build/look-now-*.png, desktop and 390 px
@@ -82,26 +104,29 @@ node tests/resize.mjs [--browser firefox]    # resizing (also during output) kee
 node tests/touch.mjs                         # swipe scrolling and the key bar, mobile emulation
 ```
 
-`tests/browser.mjs` uses the system's `/usr/bin/chromium` or
+The browser tests use the system's `/usr/bin/chromium` or
 `/usr/bin/firefox` (Firefox over WebDriver BiDi); `--exe` picks another.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `web/` | the page: `index.html`, `main.js` (boot + terminal), `style.css` |
-| `image/pins.nuon` | pinned inputs of the image |
-| `image/rootfs/opt/training/trainer.nu` | `lesson` and `check` |
-| `image/rootfs/opt/training/lessons.nuon` | the lessons |
-| `image/rootfs/home/user/data/` | the course's data files (`~/data` in the guest) |
-| `image/rootfs/home/user/.config/nushell/config.nu` | loads the trainer, prints the welcome |
+| `web/` | the page, shared by every track: `index.html`, `main.js` (boot + terminal), `ide.js` (lesson pane + editor), `style.css` |
+| `image/pins.nuon` | pinned inputs of the images |
+| `tracks/<track>/track.nuon` | a track: title, layout, guest memory, image identity, storage keys, link-card texts |
+| `tracks/common/rootfs/opt/course/look.nu` | the terminal's look, shared: colours, Powerline prompt, `with-icons` |
+| `tracks/nushell/rootfs/` | Nushell trainer and lessons (`opt/training/`), data files, config |
+| `tracks/go/rootfs/` | Go trainer (`opt/training/trainer.nu`), config |
+| `tracks/go/lessons/<nn>-<slug>/` | Go lessons: text, starter, solution, hidden checks ([LESSONS.md](tracks/go/LESSONS.md)) |
+| `tracks/<track>/test-lessons.nu` | the track's lesson tests |
 | `web/fonts/` | the terminal's Nerd Font (woff2 subsets, OFL) |
-| `scripts/` | image, font and site builds, the dev server, a Node smoke test |
-| `tests/` | lesson, guest and browser tests |
+| `scripts/` | image, cache, font and site builds, the dev server, a Node smoke test |
+| `tests/` | guest and browser tests |
 
 ## Writing lessons
 
-Each lesson in `lessons.nuon` is a record:
+**Nushell:** each lesson in `tracks/nushell/rootfs/opt/training/lessons.nuon`
+is a record:
 
 ```nu
 {
@@ -122,98 +147,103 @@ starting with "> " is an example command, syntax-highlighted.'#
 ```
 
 `json` and `csv` lessons expect text and parse it before comparing, so
-formatting does not matter. Run `nu tests/lessons.nu` after any change, and
-rebuild the image.
+formatting does not matter.
 
-## Progress
+**Go:** each lesson is a directory with `lesson.nuon`, `lesson.md`,
+`starter/`, `solution/` and `check/`; three kinds of check (hidden tests,
+expected output, or tests the learner writes, run against mutants). See
+[tracks/go/LESSONS.md](tracks/go/LESSONS.md).
 
-Which lessons a learner passed is kept across reloads, in their own
-browser and nowhere else:
+Run the track's `test-lessons.nu` after any change, and rebuild the image.
 
-- **What:** `{"v": 1, "passed": [1, 2], "current": 3}`: a schema version,
-  the ids of passed lessons and the lesson to continue with. Nothing else:
-  no commands, no files, no history.
-- **Where:** the browser's `localStorage`, under the single key
-  `lessons/nushell/progress` (the course shares its origin with the blog).
-  It never leaves the browser: the course sends nothing to any server.
-- **How:** inside the guest, the trainer keeps the same record in
-  `~/.local/share/nushell-course/progress.json`. When a `check` passes,
+## Progress and files
+
+What a learner did is kept across reloads, in their own browser and
+nowhere else:
+
+- **Progress:** `{"v": 1, "passed": [1, 2], "current": 3}` in
+  `localStorage` under `lessons/<track>/progress` (the course shares its
+  origin with the blog, so each track uses only keys under
+  `lessons/<track>/`). Inside the guest, the trainer keeps the same record
+  in `~/.local/share/<track>-course/progress.json`. When a `check` passes,
   when a lesson is opened and on `lesson reset`, it prints the record as a
-  private escape sequence, `ESC ] 7737 ; nushell-course ; <json> BEL`. The
+  private escape sequence, `ESC ] 7737 ; <track>-course ; <json> BEL`. The
   page (`web/main.js`) takes that sequence out of the terminal output
   before the terminal sees it and stores the JSON. At the next visit the
-  page writes the stored record into the guest before Nushell starts, so
-  the prompt and `lesson` continue where the learner left off.
-- **Bad data:** the page accepts only that shape; the trainer drops lesson
-  ids that no longer exist. Corrupt or unknown data means a clean start,
-  without an error. If `localStorage` is blocked, the course works as
-  before, without saving.
-- **Forgetting:** `lesson reset` asks for confirmation, then clears it in
-  the guest and in the browser. Clearing the site's data in the browser
-  removes it too.
+  page writes the stored record into the guest before Nushell starts.
+- **Go files:** `~/course` in the guest, where each lesson's files are, is
+  a `MemoryFs` on the page, mounted over 9p before the shell starts. The
+  page keeps its text files (at most 64 kB each, 1 MB in all; binaries
+  from `go build` are left out) in `localStorage` under `lessons/go/files`
+  and puts them back at the next visit. The editor saves through the guest
+  (see NOTES.md, "Files", for why), and what the guest changes
+  (`lesson 3 --restart`, `gofmt -w`) shows up in the editor.
+- **Bad data:** the page accepts only those shapes; the trainer drops
+  lesson ids that no longer exist. Corrupt or unknown data means a clean
+  start, without an error. If `localStorage` is blocked, the course works,
+  without saving.
+- **Forgetting:** `lesson reset` asks for confirmation, then clears the
+  progress in the guest and in the browser (Go files stay;
+  `lesson <nr> --restart` puts one lesson's starter files back). Clearing
+  the site's data in the browser removes everything.
 
 ## Hosting
 
 The page works without cross-origin isolation, so GitHub Pages (which
 cannot send COOP/COEP headers) is enough: unkernel then runs in a Web
 Worker and talks to the page with `postMessage` instead of shared memory.
-Measured boot times with and without isolation are in NOTES.md. With
-COOP/COEP the kernel could use several CPUs; the course does not need
-them. The course needs no network inside the guest, so no Wisp proxy.
+Measured boot times with and without isolation are in NOTES.md. The
+course needs no network inside the guest, so no Wisp proxy.
 
-The site works under any path: every URL the page, the worker and the SDK
+A site works under any path: every URL the page, the worker and the SDK
 fetch is relative to the page, and the page adds the trailing slash when it
 is opened as `.../nushell` without one. Test it locally the way the blog
 serves it:
 
 ```nu
-node scripts/serve.mjs dist --prefix /lessons/nushell    # http://localhost:8080/lessons/nushell/
+node scripts/serve.mjs dist/nushell --prefix /lessons/nushell    # http://localhost:8080/lessons/nushell/
 node tests/browser.mjs --base /lessons/nushell/
 node tests/browser.mjs --base /lessons/nushell
 ```
 
 ### Link previews
 
-`web/og-image.jpg` (1200×630) is the card shown when the course is shared.
-`node scripts/og-image.mjs` makes it from the real terminal: it boots the
-built site, runs a Nushell pipeline, screenshots it and renders
-`scripts/og/card.html` around it, with the blog's storm picture
-(`scripts/og/og-storm.jpg`) as background. Run it again when the terminal's
-look changes; it also writes `build/og-card-1200.jpg` and
-`build/og-card-500.png` (feed size) for review.
+`tracks/nushell/og-image.jpg` (1200×630) is the Nushell track's card when
+it is shared. `node scripts/og-image.mjs` makes it from the real terminal:
+it boots the built site, runs a Nushell pipeline, screenshots it and
+renders `tracks/nushell/og/card.html` around it, with the blog's storm
+picture as background. The Go track has no card image yet
+(`site.og_image: null`; its links get a text-only card).
 
-Link previews need absolute URLs, but the site is path-independent, so the
-Open Graph and Twitter tags (`og:image`, `og:url`, `twitter:card`, …) are
-added at build time from where the site will be served:
+Link previews need absolute URLs, but the sites are path-independent, so
+the Open Graph and Twitter tags are added at build time from where a site
+will be served:
 
 ```nu
-nu scripts/build-site.nu --site-url https://blog.stormlantern.nl/lessons/nushell/
+nu scripts/build-site.nu --track nushell --site-url https://blog.stormlantern.nl/lessons/nushell/
+nu scripts/build-site.nu --site-url-from-track     # every track, at its track.nuon site.url
 ```
-
-`$env.SITE_URL` works too. Without it (local builds) the tags are left out;
-the release workflow passes the blog's URL.
-
-The largest file is the course image (about 18 MB), far below GitHub's
-100 MB per-file limit.
 
 ### Releases, and how the blog uses them
 
-Pushing a tag `v*` runs [.github/workflows/release.yml](.github/workflows/release.yml):
-it tests the lessons, builds the image, boots it, builds the site, and
-attaches two files to the GitHub release of that tag:
+Pushing a tag `v*` runs [.github/workflows/release.yml](.github/workflows/release.yml),
+once per track: it tests the lessons, builds the image, boots it, builds
+the site, and attaches two files per track to the GitHub release of that
+tag:
 
-- `nushell-course-site.tar.gz`: the contents of `dist/` at the archive
-  root (`index.html`, `main.js`, `vendor/`, `distros/`, …)
-- `SHA256SUMS`: its SHA-256
+- `<track>-course-site.tar.gz`: the contents of `dist/<track>/` at the
+  archive root (`index.html`, `app-<h>/`, `vendor/`, `distros/`, …)
+- `<track>-course-site.tar.gz.sha256`: its SHA-256
 
 The blog ([stormlantern-dev/blog](https://github.com/stormlantern-dev/blog))
-serves the course at https://blog.stormlantern.nl/lessons/nushell/. Its
-deploy workflow pins a release tag and the archive's SHA-256, downloads the
-asset, checks it, and unpacks it into its own output:
+serves the Nushell course at https://blog.stormlantern.nl/lessons/nushell/.
+Its deploy workflow pins a release tag and the archive's SHA-256,
+downloads the asset, checks it, and unpacks it into its own output; the Go
+track goes to `lessons/go/` the same way:
 
 ```sh
-curl -fsSLO https://github.com/stormlantern-dev/nushell-course/releases/download/v0.1.0/nushell-course-site.tar.gz
-echo "<sha256 from SHA256SUMS>  nushell-course-site.tar.gz" | sha256sum -c -
+curl -fsSLO https://github.com/stormlantern-dev/tech-course/releases/download/v0.2.0/nushell-course-site.tar.gz
+echo "<sha256>  nushell-course-site.tar.gz" | sha256sum -c -
 mkdir -p dist/lessons/nushell
 tar -xzf nushell-course-site.tar.gz -C dist/lessons/nushell
 ```
@@ -222,27 +252,29 @@ tar -xzf nushell-course-site.tar.gz -C dist/lessons/nushell
 
 ### Image cache
 
-Building the image takes about 4 minutes in CI (zstd level 22), but it
-only changes with its inputs, so the workflow caches `build/course.erofs`
-under a key made by `nu scripts/image-key.nu`: a hash of
-`scripts/build-image.nu`, the image's pins in `image/pins.nuon` (not the
-font) and every file under `image/rootfs/` (path, mode, content).
-`nu scripts/image-key.nu --list` shows what it covers. A release that
-changes only the page, the font or the link card restores the image
-instead of building it. The build is reproducible, so a restored image
-is the same bytes a build would give.
+The images only change with their inputs, so the workflow caches
+`build/<track>.erofs` under a key made by
+`nu scripts/image-key.nu --track <track>`: a hash of the build scripts,
+the image's pins in `image/pins.nuon` (not the font), the track's
+`track.nuon` (apart from its site texts) and every file under
+`tracks/common/rootfs/`, the track's `rootfs/` and, for Go, its
+`lessons/`. `--list` shows what it covers. A release that changes only
+the page, the font or a link card restores the images instead of
+building them. The builds are reproducible, so a restored image is the
+same bytes a build would give.
 
-The workflow also runs on pushes to `main` that touch the image's inputs,
-which builds the image and saves the cache there: GitHub only lets a run
+The workflow also runs on pushes to `main` that touch the images' inputs,
+which builds them and saves the cache there: GitHub only lets a run
 restore caches from its own ref or the default branch, so a cache saved
 by one tag's run would not reach the next tag.
 
 To force a fresh build, bump `IMAGE_CACHE_VERSION` (`v1` → `v2`) in the
-workflow; it prefixes the key. Updating the course on the blog
-means tagging a new release here and bumping the tag and hash there.
+workflow; it prefixes the key. Updating a course on the blog means tagging
+a new release here and bumping the tag and hash there.
 
 ## License
 
-The course's own code and text: MIT ([LICENSE](LICENSE)). The site ships a
-GPL-2.0 Linux kernel, Alpine Linux packages, Nushell and ghostty-web under
-their own licenses: see [NOTICE.md](NOTICE.md).
+The course's own code and text: MIT ([LICENSE](LICENSE)). The sites ship
+a GPL-2.0 Linux kernel, Alpine Linux packages, Nushell, Go (Go track),
+Monaco Editor (Go track) and ghostty-web under their own licenses: see
+[NOTICE.md](NOTICE.md).

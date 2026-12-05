@@ -1,5 +1,12 @@
 # Notes: what was measured and verified
 
+(The repository was the Nushell course until 2026-12-05; it is now the
+tech course, with Nushell and Go tracks. Sections before "Go in the
+guest" were measured on the Nushell course, when its image was
+`build/course.erofs`, its lesson test `tests/lessons.nu`, its site
+`dist/`; now `build/nushell.erofs`, `tracks/nushell/test-lessons.nu`,
+`dist/nushell/`.)
+
 Facts for the README and the blog posts. Every number here was measured on
 the date given, on the setup described; nothing is estimated unless it
 says so. Where something was *not* verified, it says that too.
@@ -16,6 +23,8 @@ in a fresh browser context (nothing cached).
 | unkernel (npm, kernel + SDK) | 0.3.0-261202-b033dc7 (Linux 7.3.4) |
 | Guest distro | unkernel's Alpine Linux 3.24.4 image (`alpine-3.24.4-aa1e8647561e5a49`) |
 | Nushell in the guest | 0.117.0, official `aarch64-unknown-linux-musl` static build |
+| Go in the guest (Go track) | 1.27.4, official `linux/arm64` release |
+| Monaco Editor (Go track) | 0.58.0, its AMD build |
 | ghostty-web | 0.4.0 |
 
 The task brief named unkernel v0.2.0; by 2026-12-04 npm's latest was
@@ -293,6 +302,114 @@ bundle must match the base (Nushell version): carry the base image's hash
 in the bundle's manifest and refuse a mismatch. The 9p mount reuses
 metadata for up to 1 s (read-only here, so harmless). Mounts add a vsock
 round trip per file open (not measured for the course's few files).
+
+## Go in the guest (2026-12-05)
+
+The Go track runs the official Go 1.27.4 `linux/arm64` release in the
+same emulated aarch64 user space as Nushell (unkernel's kwemu, with its
+JIT tier). Measured in Node (unkernel's SDK, one CPU), x86-64 host.
+
+**Timings in this section are single runs on a machine that was busy at
+the time (it is also a CI build agent, and image builds ran alongside):
+they show the order of magnitude, not a benchmark.** What is verified is
+function: what works, and that it does with no errors.
+
+**First spike** (toolchain mounted from the host over 9p into the stock
+course image, 1024 MiB, empty build cache; `build/spike/`):
+
+| Step | Time |
+| --- | --- |
+| `go version` | 94 ms |
+| `go run .` (hello world, cold cache: compiles `fmt` and its dependencies, runtime included) | 215.7 s |
+| `go run .` again, unchanged | 1.1 s |
+| `go test ./...` (cold for `testing`) | 225.9 s |
+| `go test -count=1` again | 3.6 s |
+| `go vet ./...` (cold) | 30.1 s |
+| `gofmt -l .` | 38 ms |
+
+So the compiler works, and the cost is building the standard library:
+about 70x slower than native here. With a warm cache, an edit costs only
+the learner's own package. Second spike, a fresh VM with the saved cache
+restored (512 MiB is enough): `go run .` after an edit 2.0–2.3 s,
+`go build` 2.5–2.7 s, `go test -count=1` after an edit 3.9–5.2 s, the
+binary itself 5 ms. The cache is portable between VMs: same toolchain,
+same paths, same settings.
+
+**So the image carries a build cache.** `scripts/warm-go-cache.mjs` boots
+a first pack of the image and, inside the guest as the course user,
+builds the allowed standard library packages (tracks/go/LESSONS.md) and
+builds, vets and tests every lesson's solution with its hidden checks.
+Cache keys depend on the exact settings, so they are fixed for every go
+command in `/usr/local/go/go.env` (`CGO_ENABLED=0`, `GOTOOLCHAIN=local`,
+`GOPROXY=off`, `GOSUMDB=off`), not only in the shell. (The spike showed
+the cost of a mismatch: switching on `-trimpath` rebuilt everything,
+230 s.) Measured with lessons 1–2 only: warming 864 s (std packages
+including `net/http`, then 53 s and 66 s for the two lessons), cache
+107 MB.
+
+**Keeping the cache valid.** Go touches a cache entry's mtime when it is
+more than an hour old, and trims entries unused for 5 days, once a day,
+going by `trim.txt` (`cmd/go/internal/cache/cache.go`). In an image whose
+files all date from the build, the first would copy every entry a build
+reads from the read-only erofs layer into the in-memory overlay, and the
+second would delete most of the cache on first use. The image therefore
+keeps per-file times (`mkfs.erofs --mkfs-time --preserve-mtime`): every
+file at the build epoch, the cache's at 2100-01-01, which is never "older
+than an hour" and never "unused for 5 days"; and `config.nu` writes the
+current time into `trim.txt` at startup. For reproducible bytes the time
+field at the end of each index entry (`v1 <id> <out> <size> <time>`) is
+set to the build epoch, and `trim.txt` is left out.
+
+**Toolchain size.** The release unpacks to 271 MB: `src/` 157 MB,
+`pkg/tool/` 66 MB, `bin/` 19 MB. The image drops `src/cmd/` (the
+toolchain's own sources), test files and `testdata/` (the go command
+reads only the non-test sources of a package to compute its cache key),
+`api/`, `doc/`, `misc/`, `test/`, and the `cgo`, `fix` and `preprofile`
+tools, and strips the binaries (the release's tool ids come from its
+version, not the binary, so stripping does not change cache keys).
+
+**The image:** 70.6 MB with all 28 lessons (Nushell's is 17.6 MB): the
+toolchain plus a 119 MB cache, zstd level 22; warming took 1,411 s
+(69.1 MB and 107 MB with lessons 1–2 only). Every lesson's solution also
+passed `check` inside the guest for lessons 17 (four mutants, 19.6 s),
+19, 21, 23, 26, 27 (`net/http`) and 28 (5–7 s each). Booted in Node from that
+image (`tests/guest.mjs --track go`): `createKernel` 53 ms, welcome text
+0.6 s after spawn, `lesson 1` 183 ms, a failing `check` 2.9 s, `go run .`
+1.8 s, a passing `check` 2.3 s, `go test` 1.2 s, `check` of lesson 2
+4.2 s.
+
+**In the browser** (`tests/ide.mjs`, headless, localhost): passed in
+Chromium 158 and Firefox 161 (over WebDriver BiDi), on the trial image
+and in Chromium again on the full one. Chromium on the trial image: welcome text 1.8 s after navigation, lesson 1 in the editor
+at 2.0 s; a failing Check 4.1 s, Run 3.1 s, a passing Check 4.1 s (the
+times include saving through the guest and typing the command); after a
+reload, progress and the edited `main.go` back in 2.8 s; no console
+errors.
+
+## Files: the Go editor and ~/course (2026-12-05)
+
+- `~/course` is a `MemoryFs` on the page, mounted with `vm.mount()` before
+  nu starts; it works with the kernel in a worker (the 9p server runs on
+  the page). Files the guest writes appear in the MemoryFs at once
+  (`onChange` fires; checked in Node and Chromium).
+- **The other way is late:** a file the page writes into the MemoryFs is
+  not seen by the guest at first. In Node: after a host write, `cat` in
+  the guest still printed the old content (also after a shrink), and
+  after 2.5 s the new one. The mount has `metatimeout=1000`, `cache=0x3`
+  (`/proc/mounts`): the guest keeps attributes and pages for up to a
+  second. A Run right after a save would build the old code.
+- So the editor saves *through the guest*: `vm.exec("sh", ["-c",
+  'cat > "$1"', ...], { input })`, which the guest's own page cache sees
+  at once, and which lands in the MemoryFs over 9p like any guest write.
+  Run and Check save every open file first, then type the command.
+- The page keeps the MemoryFs's text files in `localStorage`
+  (`lessons/go/files`, debounced 0.5 s; files over 64 kB, binary files
+  such as `go build` output, and anything past 1 MB in all are left out)
+  and fills a new MemoryFs from it before mounting at the next boot.
+- Guest changes to an open file (`lesson 3 --restart`, `gofmt -w`) reach
+  the editor through `onChange` (debounced 250 ms); a change that is the
+  page's own save is recognised by its content and ignored, so typing is
+  never overwritten by an echo of an older save.
 
 ## Failure modes (what the user sees)
 

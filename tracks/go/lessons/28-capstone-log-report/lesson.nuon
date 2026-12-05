@@ -1,0 +1,7 @@
+{
+  title: "Capstone: an access-log report"
+  files: ["report.go", "main.go"]
+  run: "open --raw access.log | go run ."
+  hint: "`ParseLine`: `f := strings.Fields(line)`, then `time.Parse(time.RFC3339, f[0])`, `strconv.Atoi(f[3])` and `time.ParseDuration(f[4])`, each failure returned as `fmt.Errorf(\"%w: ...\", ErrMalformed, ...)`. For the top paths, count in a `map[string]int`, copy into a `[]PathCount`, sort with `slices.SortFunc` (count descending, then `cmp.Compare` on the path) and keep the first `topN`."
+  check: { kind: "test" }
+}

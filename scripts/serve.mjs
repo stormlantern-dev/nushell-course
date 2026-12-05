@@ -16,7 +16,7 @@ const opt = (name, def) => {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : def;
 };
-const root = resolve(args.find((a, i) => !a.startsWith("--") && !(i > 0 && ["--port", "--prefix"].includes(args[i - 1]))) ?? "dist");
+const root = resolve(args.find((a, i) => !a.startsWith("--") && !(i > 0 && ["--port", "--prefix"].includes(args[i - 1]))) ?? "dist/nushell");
 const port = Number(opt("--port", "8080"));
 const isolate = flag("--isolate");
 // --prefix /lessons/nushell: serve the site under that path (as the blog

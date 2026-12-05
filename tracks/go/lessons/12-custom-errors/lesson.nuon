@@ -1,0 +1,7 @@
+{
+  title: "Custom error types"
+  files: ["validate.go"]
+  run: "go build"
+  hint: "Collect the problems in a `[]error` and `return errors.Join(problems...)`: it returns nil when the slice is empty. In `FirstBadField`, declare `var fe *FieldError` and pass `&fe` to `errors.As`."
+  check: { kind: "test" }
+}

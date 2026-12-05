@@ -1,0 +1,7 @@
+{
+  title: "Sorting and searching"
+  files: ["sorting.go"]
+  run: "go build"
+  hint: "Sort a copy: `out := slices.Clone(players)`. For two keys, compare the first and fall back to the second when it is 0: `cmp.Compare(b.Score, a.Score)` (b first for descending), then `cmp.Compare(a.Name, b.Name)`. `cmp.Or` returns its first non-zero argument."
+  check: { kind: "test" }
+}

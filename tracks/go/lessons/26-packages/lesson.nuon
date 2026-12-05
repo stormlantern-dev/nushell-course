@@ -1,0 +1,6 @@
+{
+  title: "Packages, modules and internal/"
+  files: ["internal/inventory/inventory.go", "main.go"]
+  hint: "Keep the counts in an unexported `map[string]int` field and create it in `New`. In `Remove`, compare with the current count first and return `fmt.Errorf(\"remove %d %s: %w\", qty, name, ErrNotEnough)`. In `main.go`, import `\"packages/internal/inventory\"` (module name + directory) and call `inventory.New()`."
+  check: { kind: "test" }
+}

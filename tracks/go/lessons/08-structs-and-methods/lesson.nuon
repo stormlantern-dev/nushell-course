@@ -1,0 +1,7 @@
+{
+  title: "Structs and methods"
+  files: ["rect.go", "account.go"]
+  run: "go build"
+  hint: "`Scale` gets a copy of the `Rect`: give it a pointer receiver, `(r *Rect)`. Give `Account` unexported fields such as `owner string` and `balance int`, and its methods `(a *Account)` receivers. Check for bad amounts before you change the balance."
+  check: { kind: "test" }
+}

@@ -1,0 +1,7 @@
+{
+  title: "Variables, types and constants"
+  files: ["convert.go"]
+  run: "go build"
+  hint: "Convert before you multiply: `float64(c)*9/5 + 32`. For `Describe`, `fmt.Sprintf(\"%s is %d years old\", name, age)` builds the string."
+  check: { kind: "test" }
+}
