@@ -24,6 +24,7 @@ return Entry{}, fmt.Errorf("%w: status %q", ErrMalformed, f[3])
 ```
 
 - `bufio.Scanner` reads lines; check `sc.Err()` after the loop.
+- A `time.Duration` is an integer count of nanoseconds, so `<`, `>` and `max` work on it, and `d.Milliseconds()` gives the whole milliseconds as an `int64` (`1.5ms` gives 1).
 
 ## Top N with a tie-break
 

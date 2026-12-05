@@ -281,8 +281,16 @@ def --env lesson [
                 return
             }
         }
-        rm -rf $dest
-        course ensure-work $l | ignore
+        # Empty the directory instead of removing it: the shell is often
+        # in it (Nushell will not remove the current directory or a parent
+        # of it), and it should stay there.
+        if ($dest | path exists) {
+            ls --all $dest | get name | each {|f| rm -rf $f } | ignore
+            cp -r ...(glob ($l.dir | path join starter "*")) $dest
+            chmod -R u+w $dest
+        } else {
+            course ensure-work $l | ignore
+        }
         course emit { event: "files", lesson: $nr }
         print $"  (paint green '✓') Starter files are back."
     }

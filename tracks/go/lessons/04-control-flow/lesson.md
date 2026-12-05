@@ -59,6 +59,6 @@ To turn a number into its decimal text, use `strconv.Itoa(n)` (`strconv` is the 
 
 In `flow.go`:
 
-- `FizzBuzz(n int) []string` returns the numbers 1 to `n` as strings, but multiples of 3 become `"Fizz"`, multiples of 5 `"Buzz"`, and multiples of both `"FizzBuzz"`. `FizzBuzz(5)` is `["1" "2" "Fizz" "4" "Buzz"]`. For `n` of 0 or less, return an empty slice. (Build the slice with `out = append(out, s)`; lesson 5 explains it.)
+- `FizzBuzz(n int) []string` returns the numbers 1 to `n` as strings, but multiples of 3 become `"Fizz"`, multiples of 5 `"Buzz"`, and multiples of both `"FizzBuzz"`. `FizzBuzz(5)` is `["1" "2" "Fizz" "4" "Buzz"]`. For `n` of 0 or less, return an empty slice. (Start with `var out []string` and add each string with `out = append(out, s)`; lesson 5 explains it.)
 - `Grade(score int) string` returns `"A"` for 90 to 100, `"B"` for 80 to 89, `"C"` for 70 to 79, `"D"` for 60 to 69 and `"F"` below 60; a score below 0 or above 100 gives `"invalid"`.
 - `DayKind(day string) string` returns `"weekend"` for `"Saturday"` and `"Sunday"`, `"weekday"` for `"Monday"` to `"Friday"`, and `"unknown"` for anything else (the names must match exactly).

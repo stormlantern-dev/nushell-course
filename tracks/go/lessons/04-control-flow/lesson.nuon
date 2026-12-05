@@ -2,6 +2,6 @@
   title: "Loops, if and switch"
   files: ["flow.go"]
   run: "go build"
-  hint: "In `FizzBuzz`, loop `for i := 1; i <= n; i++` and test `i%15 == 0` before `i%3` and `i%5`: the first matching case wins. `Grade` is a tagless `switch { case score < 0 || score > 100: ... }`; `DayKind` lists several values in one `case`."
+  hint: "In `FizzBuzz`, loop `for i := 1; i <= n; i++` and test `i%15 == 0` before `i%3` and `i%5`: the first matching case wins; numbers become text with `strconv.Itoa(i)` (add `import \"strconv\"`). `Grade` is a tagless `switch { case score < 0 || score > 100: ... }`; `DayKind` lists several values in one `case`."
   check: { kind: "test" }
 }

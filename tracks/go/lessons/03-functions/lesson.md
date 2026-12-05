@@ -64,4 +64,4 @@ In `calc.go`:
 
 - `Divmod(a, b int) (q, r int)` returns the quotient and remainder of `a` divided by `b`, using Go's `/` and `%`. `Divmod(17, 5)` is `3, 2`; `Divmod(-7, 2)` is `-3, -1`. `b` is never 0.
 - `MinMax(nums ...int) (lo, hi int, ok bool)` returns the smallest and the largest of its arguments, and `ok` true. With no arguments there is no answer: return `0, 0, false`.
-- `Apply(nums []int, f func(int) int) []int` returns a new slice with `f` applied to each element, in order: with `double := func(n int) int { return n * 2 }`, `Apply([]int{1, 2, 3}, double)` is `[2 4 6]`. It must not change `nums`.
+- `Apply(nums []int, f func(int) int) []int` returns a new slice with `f` applied to each element, in order: with `double := func(n int) int { return n * 2 }`, `Apply([]int{1, 2, 3}, double)` is `[2 4 6]`. It must not change `nums`. Build the result the way lesson 5 explains: start with `var out []int` (an empty slice) and add each value with `out = append(out, v)`.

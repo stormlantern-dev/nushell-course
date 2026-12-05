@@ -654,6 +654,10 @@ async function main() {
 const STALE = /\b404\b|Range|range \d+-\d+|longer than asked|size|Failed to fetch|Importing a module script failed|error loading dynamically imported module/i;
 
 main().then(() => {
+  // This build booted: the Service Worker may forget other builds' files.
+  const dirs = (document.querySelector('meta[name="course-files"]')?.content ?? "").split(",").filter(Boolean);
+  if (dirs.length) navigator.serviceWorker?.controller?.postMessage({ type: "keep", dirs });
+  metrics.serviceWorker = !!navigator.serviceWorker?.controller;
   // A successful boot after a recovery reload: drop the ?r= marker.
   const url = new URL(location.href);
   if (url.searchParams.has("r")) {

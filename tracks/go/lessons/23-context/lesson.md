@@ -48,6 +48,6 @@ Cancellation is cooperative. Nothing stops a goroutine from the outside; `ctx` o
 In `process.go`:
 
 - `Process(ctx context.Context, jobs <-chan int) ([]int, error)` receives jobs and collects `job * 2` for each, in order. When `jobs` is closed it returns the results and `nil`. When `ctx` ends first, it returns the results so far and `ctx.Err()`, even if `jobs` stays open. It checks `ctx` before each receive: with a cancelled `ctx` it takes no job, even one that is waiting.
-- `SumWithin(ctx context.Context, nums []int, limit time.Duration) (int, error)` derives a context that ends after `limit`, sends `nums` to `Process` from a goroutine of its own (closing the channel when done), and returns the sum of the results and `Process`'s error. The sending goroutine must stop when `Process` gives up.
+- `SumWithin(ctx context.Context, nums []int, limit time.Duration) (int, error)` derives a context that ends after `limit`, sends `nums` to `Process` from a goroutine of its own (closing the channel when done), and returns the sum of the results (the doubled values: `[1 2 3 4]` gives 20) and `Process`'s error. The sending goroutine must stop when `Process` gives up.
 
 The tests cancel at known moments, synchronised with channels, and count goroutines to find any left behind.

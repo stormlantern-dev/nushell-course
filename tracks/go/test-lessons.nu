@@ -121,6 +121,15 @@ def main [...only: int] {
         rm -rf $work
         print $"($slug): (if ($failures | where ($it | str starts-with $slug) | is-empty) { 'ok' } else { 'FAIL' }) \(solution ($secs)s\)"
     }
+    # --restart from inside the lesson's own directory (where `lesson N`
+    # leaves the shell), with an edited file and an extra one.
+    let work = (mktemp --directory)
+    let r = (do $run $work "lesson 1 | ignore; 'gopackage main' | save --force main.go; 'x' | save extra.txt; lesson 1 --restart --yes | ignore; print (open --raw main.go); print (ls | get name | str join ',')")
+    if not ($r.stdout | str contains 'fmt.Println("Hello, world!")') or ($r.stdout | str contains "extra.txt") or $r.exit_code != 0 {
+        $failures = ($failures | append $"lesson --restart from the lesson directory: ($r.stdout)($r.stderr)")
+    }
+    rm -rf $work
+
     rm -rf $tdir
     if ($failures | is-empty) {
         print "ok"

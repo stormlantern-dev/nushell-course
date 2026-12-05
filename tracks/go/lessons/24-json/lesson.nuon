@@ -2,6 +2,6 @@
   title: "JSON: encoding/json and struct tags"
   files: ["orders.go"]
   run: "go build"
-  hint: "Tags look like `json:\"price_cents\"` and `json:\"note,omitempty\"`. For unknown fields use a decoder: `dec := json.NewDecoder(bytes.NewReader(data))`, `dec.DisallowUnknownFields()`, `dec.Decode(&orders)`. For `SummaryJSON`, marshal a small struct with `Orders int` and `Totals map[string]int`: maps come out with sorted keys."
+  hint: "Tags look like `json:\"price_cents\"` and `json:\"note,omitempty\"`. For unknown fields use a decoder: `dec := json.NewDecoder(bytes.NewReader(data))`, `dec.DisallowUnknownFields()`, `dec.Decode(&orders)`. For `SummaryJSON`, marshal a small struct with `Orders int` tagged `json:\"orders\"` and `Totals map[string]int` tagged `json:\"totals\"`: maps come out with sorted keys."
   check: { kind: "test" }
 }

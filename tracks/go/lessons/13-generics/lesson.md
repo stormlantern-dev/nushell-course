@@ -61,4 +61,4 @@ In `generics.go`:
 - `Filter(s, keep)` returns a **new** slice of the elements for which `keep` is true, in order, and leaves `s` unchanged.
 - `Sum(s)` adds up the elements of a slice of any `Number` type (0 for an empty slice). It must also work for named types such as `type Celsius float64`.
 - `Max(s)`, for any `cmp.Ordered` element type, returns the largest element and true, or the zero value and false for an empty slice.
-- `Set[T comparable]`: make `NewSet` return a usable empty set, and write `Add` (a duplicate does nothing), `Has` and `Len`.
+- `Set[T comparable]`: make `NewSet` return a usable empty set, and write `Add` (a duplicate does nothing), `Has` and `Len`. The set keeps its values as the keys of a `map[T]struct{}`. `struct{}` is the empty struct type: it takes no memory and says "only the key matters". Its one value is written `struct{}{}`, so adding is `s.items[v] = struct{}{}`, and `Has` uses the comma-ok form from the maps lesson.

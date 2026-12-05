@@ -10,6 +10,7 @@
   <meta name="course-build" content="dev">
   <meta name="course-distro" content="./distros/course.erofs">
   <meta name="course-track" content="{}">
+  <meta name="course-files" content="">
   <meta name="description" content="An interactive Nushell course that runs a real Linux and Nushell in your browser tab. No install, no server.">
   <!-- social-meta: Open Graph and Twitter tags with absolute URLs, inserted
        here by scripts/build-site.nu --site-url (none in local builds) -->
@@ -47,6 +48,29 @@
     if (!location.pathname.endsWith("/") && !location.pathname.endsWith(".html")) {
       location.replace(location.pathname + "/" + location.search + location.hash);
     } else {
+      // The Service Worker (sw.js) keeps this build's files, so a returning
+      // visitor does not download them again. The page waits (at most 3 s)
+      // until it is in control, so that even the first visit's downloads,
+      // the kernel worker's included, go through it into the cache.
+      // Without Service Workers (private windows, ?sw=0) the page works
+      // as before.
+      const start = () => {
+        if (window.__courseStarted) return;
+        window.__courseStarted = true;
+        load();
+      };
+      const sw = navigator.serviceWorker;
+      if (sw && new URLSearchParams(location.search).get("sw") !== "0") {
+        if (sw.controller) start();
+        else {
+          sw.addEventListener("controllerchange", start, { once: true });
+          setTimeout(start, 3000);
+        }
+        // A hard reload is never controlled: then do not wait.
+        sw.register("./sw.js", { scope: "./" }).then((reg) => { if (reg.active && !sw.controller) start(); }, start);
+      } else start();
+    }
+    function load() {
       const css = document.createElement("link");
       css.rel = "stylesheet";
       css.href = "./style.css";
@@ -89,6 +113,7 @@
         <button id="btn-run" class="primary" title="Save and run (Ctrl+Enter)">▶ Run</button>
         <button id="btn-check" class="primary" title="Save and check your code">✓ Check</button>
         <button id="btn-hint" title="Show a hint in the terminal">Hint</button>
+        <button id="btn-restart" class="subtle" title="Put this lesson's starter files back (asks first)">Start over</button>
       </div>
     </aside>
     <section id="work">

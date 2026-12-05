@@ -411,6 +411,55 @@ errors.
   page's own save is recognised by its content and ignored, so typing is
   never overwritten by an echo of an older save.
 
+## Service Worker cache (2026-12-05)
+
+`web/sw.js` keeps a build's files in Cache Storage, as recommended in
+"Research: course content apart from the image" above (without the
+split: each track still has one image).
+
+- **What it serves:** the content-hashed files (`app-<h>/`, `fonts-<h>/`,
+  `vendor/<name>-<h>/`, `distros/course-<h>.erofs`) cache-first; a name
+  never means other bytes. `index.html` network-first, asked of the
+  server (`cache: "no-cache"`, a 304 when unchanged; a reload stays
+  unconditional), with the cached copy when there is no network.
+- **Ranges:** the image is read with Range requests. The cache holds the
+  whole file and a range is cut from it (206). On a miss the whole file is
+  fetched once, without a Range, and every range waits for that download.
+- **The kernel worker's fetches go through it:** unkernel's workers are
+  blob-URL workers, and the open question in the research was whether the
+  page's Service Worker sees their requests. It does (Chromium 158 and
+  Firefox 161): with the worker in control, the server saw the kernel and
+  the image fetched once on a first visit and not at all on the next.
+- **Registration:** `index.html` registers it and waits (at most 3 s) until
+  it controls the page before loading `main.js`, so the first visit's
+  downloads already fill the cache. A hard reload is never controlled, and
+  then the page does not wait. Without Service Workers (`?sw=0`, private
+  windows where they are off) the page works as before.
+- **Old builds:** after a good boot the page sends the worker its build's
+  directories (`<meta name="course-files">`), and the worker drops other
+  files in its scope.
+
+Measured with `tests/sw.mjs` (served under `/lessons/<track>/` from a
+local server, logged per response, single runs on a busy machine;
+2026-12-05):
+
+| Track, browser | First visit | Second visit | Offline | New build (another image) |
+| --- | --- | --- | --- | --- |
+| Nushell, Chromium 158 | 15 requests, 33.4 MB | 1 request (`index.html`), 7 kB | boots, 0 requests | `index.html` + the new image (17.7 MB); old image dropped |
+| Go, Chromium 158 | 23 requests, 89.8 MB | 2 requests (`index.html`, `sw.js`), 12 kB | boots | `index.html` + the new image (70.6 MB); old image dropped |
+| Go, Firefox 161 | the same | the same | boots | the same |
+
+`tests/deploy.mjs` (a deploy while the old build is cached, Pages-like
+cache headers) passes in both browsers with the worker. Case 2 (navigating
+with the old `index.html` in the HTTP cache) now boots the new build
+directly, with no recovery reload: the worker asks the server for
+`index.html`. Without the `no-cache` the old build kept booting after a
+deploy (its files were all in the worker's cache).
+
+Not verified: GitHub Pages itself (the worker needs HTTPS there, which
+Pages has), Safari, storage pressure (the browser may evict the cache; the
+next visit then downloads again), two tabs of different builds at once.
+
 ## Failure modes (what the user sees)
 
 - **No JSPI** (older browsers): the page calls unkernel's

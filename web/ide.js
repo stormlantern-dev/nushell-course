@@ -206,6 +206,8 @@ export async function setupIde({ vm, track, monacoBase, lessonsUrl, status, mark
   const monacoP = loadMonaco(monacoBase);
   let monaco = null, editor = null;
   let pty = null, ready = false;
+  // After a passing check: the lesson to open once the prompt is back.
+  let advanceTo = null;
   const queue = [];
   let lesson = null; // the lesson shown
   let active = null; // its file in the editor
@@ -274,6 +276,15 @@ export async function setupIde({ vm, track, monacoBase, lessonsUrl, status, mark
   $("#btn-run").addEventListener("click", async () => { if (!lesson) return; await saveAll(); run(lesson.run); });
   $("#btn-check").addEventListener("click", async () => { if (!lesson) return; await saveAll(); run("check"); });
   $("#btn-hint").addEventListener("click", () => lesson && run(`lesson ${lesson.id} --hint`));
+  // Start over: the trainer puts the starter files back in the guest, and
+  // they reach the editor like any guest change (onChange, then "files").
+  // A pending autosave must not write the old code back afterwards.
+  $("#btn-restart").addEventListener("click", () => {
+    if (!lesson) return;
+    if (!confirm(`Start lesson ${lesson.id} over? Your changes to its files are replaced by the starter files.`)) return;
+    clearTimeout(saveTimer);
+    run(`lesson ${lesson.id} --restart --yes`);
+  });
   $("#btn-format").addEventListener("click", async () => {
     if (!active || !lesson) return;
     await save(active);
@@ -326,7 +337,7 @@ export async function setupIde({ vm, track, monacoBase, lessonsUrl, status, mark
       b.className = "tab";
       b.dataset.path = path;
       b.textContent = f;
-      b.addEventListener("click", () => activate(path));
+      b.addEventListener("click", () => activate(path, { focus: true }));
       tabs.append(b);
       first ??= path;
     }
@@ -335,11 +346,15 @@ export async function setupIde({ vm, track, monacoBase, lessonsUrl, status, mark
     else editor.setModel(null);
   }
 
-  function activate(path) {
+  // Show a file. Only a click on its tab moves the keyboard to the editor:
+  // a lesson that opens because of `lesson N` typed in the terminal (or at
+  // boot) must leave the keys where they were, or the next command typed
+  // lands in the code.
+  function activate(path, { focus = false } = {}) {
     active = path;
     editor.setModel(models.get(path));
     markTabs();
-    editor.focus();
+    if (focus) editor.focus();
   }
 
   function markTabs() {
@@ -408,13 +423,25 @@ export async function setupIde({ vm, track, monacoBase, lessonsUrl, status, mark
     attach(p) { pty = p; },
     // Output from the shell: the first prompt means it takes commands.
     output(text) {
-      if (ready || !text.includes("❯")) return;
+      if (!text.includes("❯")) return;
+      if (advanceTo !== null) {
+        const id = advanceTo;
+        advanceTo = null;
+        setTimeout(() => run(`lesson ${id}`), 600); // a moment to see "✓ Correct!"
+      }
+      if (ready) return;
       ready = true;
       for (const c of queue.splice(0)) run(c);
     },
     // OSC messages from the trainer.
     onMessage(msg, progress) {
       if (progress) {
+        // A check of the lesson shown just passed: go on to the next one
+        // (when the shell's prompt is back, see output()).
+        if (lesson && !passed.has(lesson.id) && progress.passed.includes(lesson.id)) {
+          const next = lessons.find((l) => l.id > lesson.id && !progress.passed.includes(l.id)) ?? lessons.find((l) => l.id > lesson.id);
+          if (next) advanceTo = next.id;
+        }
         passed = new Set(progress.passed);
         fillSelect();
         if (lesson) $("#lesson-done").hidden = !passed.has(lesson.id);

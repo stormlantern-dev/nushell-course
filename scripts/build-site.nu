@@ -167,7 +167,7 @@ def build-track [root: path, track: record, out: path, image: path, url: string,
     # index.html names exactly this set.
     let names = { app: $app, fonts: $fonts, unkernel: $unkernel, ghostty: $ghostty, distro: $distro } | merge (if $ide { { monaco: $monaco } } else { {} })
     let build = ($names | to json --raw | hash sha256 | str substring 0..11)
-    cp web/index.html LICENSE NOTICE.md $out
+    cp web/index.html web/sw.js LICENSE NOTICE.md $out
     if $track.site.og_image != null { cp $"tracks/($track.id)/($track.site.og_image)" $"($out)/og-image.jpg" }
     let html = $"($out)/index.html"
     # The track: its title, description and what main.js needs.
@@ -180,6 +180,10 @@ def build-track [root: path, track: record, out: path, image: path, url: string,
         ] } else { [] })
         | str join "\n"
     )
+    # What the Service Worker keeps after a boot: this build's directories
+    # (with a trailing slash) and its image.
+    let keep = ($names | values | each {|n| if ($n | str ends-with ".erofs") { $n } else { $"($n)/" } } | str join ",")
+    replace-in $html '<meta name="course-files" content="">' $'<meta name="course-files" content="($keep)">'
     replace-in $html '<title>Nushell course</title>' $"<title>($track.title | esc-html)</title>"
     replace-in $html '<span class="title">Nushell course</span>' $'<span class="title">($track.title | esc-html)</span>'
     replace-in $html 'content="An interactive Nushell course that runs a real Linux and Nushell in your browser tab. No install, no server."' $'content="($track.site.description | esc-html)"'

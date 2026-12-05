@@ -2,6 +2,6 @@
   title: "Generics"
   files: ["generics.go"]
   run: "go build"
-  hint: "Write the body as if `T` were a concrete type: `var total T` starts at zero, and `cmp.Ordered` allows `>`. In `NewSet`, make the map: `&Set[T]{items: make(map[T]struct{})}`; a missing key reads as not there."
+  hint: "Write the body as if `T` were a concrete type: `var total T` starts at zero, and `cmp.Ordered` allows `>`. In `NewSet`, make the map: `&Set[T]{items: make(map[T]struct{})}`. `Add` stores the empty value `s.items[v] = struct{}{}`; `Has` checks `_, ok := s.items[v]`."
   check: { kind: "test" }
 }

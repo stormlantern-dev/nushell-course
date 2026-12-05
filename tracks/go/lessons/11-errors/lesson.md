@@ -54,4 +54,4 @@ In `kv.go`:
 
 - Create the sentinels with `errors.New`: `ErrNoSeparator` with message `no '=' separator` and `ErrEmptyKey` with message `empty key`.
 - `ParseKV(s string) (key, value string, err error)` splits at the first `=` and trims spaces around key and value. No `=` gives `ErrNoSeparator`; an empty key gives `ErrEmptyKey`; on an error both strings are `""`. An empty value is fine, and the value may itself contain `=`.
-- `ParseConfig(text string) (map[string]string, error)` parses one pair per line into a map, skipping blank lines. On the first bad line it returns `nil` and the error wrapped with its line number (from 1), e.g. `line 3: empty key`, so that `errors.Is` still finds the sentinel. Empty text gives an empty map.
+- `ParseConfig(text string) (map[string]string, error)` parses one pair per line into a map, skipping blank lines (empty or only spaces). On the first bad line it returns `nil` and the error wrapped with its line number (from 1, blank lines count too), e.g. `line 3: empty key`, so that `errors.Is` still finds the sentinel. Empty text gives an empty map.

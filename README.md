@@ -85,7 +85,8 @@ Hosting).
 
 Page parameters, for testing: `?shell=sh` (a POSIX shell instead of nu),
 `?worker=0` (kernel on the page's thread), `?mem=512` (guest MiB),
-`?distro=URL` (another image), `?keys=1` (the touch key bar on any screen).
+`?distro=URL` (another image), `?keys=1` (the touch key bar on any screen),
+`?sw=0` (no Service Worker).
 
 ## Tests
 
@@ -98,6 +99,7 @@ node tests/ide.mjs                           # the Go page in a real browser: ed
 node tests/browser.mjs --browser chromium    # the Nushell page in a real browser, with timings
 node tests/browser.mjs --browser firefox --isolate
 node tests/deploy.mjs --a <old site> --b <new site>   # a deploy while the old one is cached
+node tests/sw.mjs --track go [--browser firefox]      # the Service Worker: second visit and offline need no downloads
 node tests/screenshots.mjs --label now      # build/look-now-*.png, desktop and 390 px
 node tests/render-check.mjs                  # what the terminal draws: build/render-now.png
 node tests/resize.mjs [--browser firefox]    # resizing (also during output) keeps the terminal alive and fitted
@@ -205,6 +207,18 @@ node scripts/serve.mjs dist/nushell --prefix /lessons/nushell    # http://localh
 node tests/browser.mjs --base /lessons/nushell/
 node tests/browser.mjs --base /lessons/nushell
 ```
+
+### Caching: the Service Worker
+
+`web/sw.js` keeps a build's files in the browser (Cache Storage), so a
+returning visitor downloads only `index.html` (a few kB) instead of the
+whole course again: about 33 MB for Nushell, 90 MB for Go. It also lets a
+course that was visited once start without a network. Every other file's
+name changes with its content, so cached files never go stale; after a
+deploy, the new `index.html` names new files, which come down once, and
+the old build's are dropped after the next boot. `?sw=0` turns it off.
+Details and measurements in NOTES.md, "Service Worker cache";
+`node tests/sw.mjs --track go` tests it.
 
 ### Link previews
 

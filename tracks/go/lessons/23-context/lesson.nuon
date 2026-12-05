@@ -2,6 +2,6 @@
   title: "context: cancellation and deadlines"
   files: ["process.go"]
   run: "go build"
-  hint: "Loop over a `select` with two cases: `<-ctx.Done()` returns what you have and `ctx.Err()`; `job, ok := <-jobs` returns the results and `nil` when `ok` is false, and appends `job * 2` otherwise."
+  hint: "In `Process`, start each loop iteration with `if err := ctx.Err(); err != nil { return results, err }` (a `select` alone may still pick a waiting job), then `select` on `<-ctx.Done()` and `job, ok := <-jobs` (`ok` false: return the results and `nil`). In `SumWithin`, `ctx, cancel := context.WithTimeout(ctx, limit)` plus `defer cancel()`; the sender sends inside a `select` with `case <-ctx.Done(): return`, and closes the channel with `defer close(jobs)`."
   check: { kind: "test" }
 }

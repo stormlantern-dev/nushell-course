@@ -13,8 +13,17 @@ func main() {
 ```
 
 - `import "fmt"` brings in the standard library's formatting package.
-- `fmt.Println` prints its arguments, separated by spaces, and ends the line.
+- `fmt.Println` prints its arguments, separated by spaces, and then ends the line (the "ln" is for *line*).
 - Names that start with a capital letter (`Println`) are **exported**: other packages can use them.
+
+Statements run from top to bottom, one per line, without semicolons. So each `Println` call prints one line, and two calls print two lines:
+
+```go
+fmt.Println("first line")
+fmt.Println("second line")
+```
+
+(You can also put a line break inside a string with `\n`: `fmt.Println("first\nsecond")` prints the same two lines. Two calls read more clearly.)
 
 Next to `main.go` is `go.mod`. It makes this directory a **module**: a unit of code with a name (`module hello`) and the Go version it was written for. Every command you run here (`go run .`, `go test`, `go build`) works on the module in the current directory.
 
@@ -28,7 +37,7 @@ go run .
 
 ## Assignment
 
-Make the program print exactly two lines:
+Change `main` so that the program prints exactly these two lines, one `fmt.Println` call per line:
 
 ```
 Hello, Go!

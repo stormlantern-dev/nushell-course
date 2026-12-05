@@ -1,6 +1,6 @@
 {
   title: "Hello, Go"
   files: ["main.go"]
-  hint: "Change the text between the quotes in `fmt.Println`, then run `go run .` to see what it prints."
+  hint: "Change the text of the existing `fmt.Println(...)` to `Hello, Go!`, then add a second line below it: `fmt.Println(\"I am learning Go in my browser.\")`. Run `go run .` to see what it prints."
   check: { kind: "output" }
 }

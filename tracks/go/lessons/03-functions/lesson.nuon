@@ -2,6 +2,6 @@
   title: "Functions and multiple results"
   files: ["calc.go"]
   run: "go build"
-  hint: "With named results, set `q` and `r` and write a bare `return`. In `MinMax`, `nums` is an `[]int`: handle `len(nums) == 0` first, then start `lo` and `hi` at `nums[0]`. In `Apply`, call `f(n)` like any other function."
+  hint: "With named results, set `q` and `r` and write a bare `return`. In `MinMax`, `nums` is an `[]int`: handle `len(nums) == 0` first, then start `lo` and `hi` at `nums[0]`. In `Apply`, start with `var out []int`, loop `for _, n := range nums` and add `out = append(out, f(n))`."
   check: { kind: "test" }
 }

@@ -1,7 +1,8 @@
 // The Go track's page in a real browser, driven like a learner:
 // boot, lesson 1 opens in the editor by itself, a failing Check, the
 // solution typed into the editor, Run, a passing Check; then a reload: the
-// progress and the edited file are still there (localStorage → ~/course).
+// progress and the edited file are still there (localStorage → ~/course);
+// then Start over puts the starter file back.
 //
 //   nu scripts/build-site.nu --track go && node tests/ide.mjs [--browser chromium|firefox] [--exe PATH]
 //
@@ -57,6 +58,18 @@ try {
   result.title = await page.textContent("#lesson-title");
   result.paneHasCode = await page.evaluate(() => !!document.querySelector("#lesson-body pre.code"));
 
+  // Opening a lesson must not take the keyboard away from the terminal:
+  // keys typed after `lesson 2` go to the shell, not into the code.
+  await page.click("#terminal");
+  await page.keyboard.type("lesson 2\n");
+  await page.waitForFunction(() => document.querySelector("#lesson-title")?.textContent.startsWith("2."), null, { timeout: 60000 });
+  await page.waitForTimeout(800);
+  result.focusAfterLesson = await page.evaluate(() => (document.activeElement?.closest("#terminal-pane") ? "terminal" : "elsewhere"));
+  if (result.focusAfterLesson !== "terminal") throw new Error("opening a lesson took the focus from the terminal");
+  await page.keyboard.type("lesson 1\n");
+  await page.waitForFunction(() => document.querySelector("#lesson-title")?.textContent.startsWith("1."), null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__editor?.getModel()?.getValue().startsWith("package main"), null, { timeout: 30000 });
+
   // A failing check.
   let t = Date.now();
   let n = await count(page, "Not yet");
@@ -75,6 +88,10 @@ try {
   await page.click("#btn-check");
   await waitText(page, "Correct", 0, 300000);
   result.passingCheckMs = Date.now() - t;
+  // A passing check opens the next lesson by itself.
+  await page.waitForFunction(() => document.querySelector("#lesson-title")?.textContent.startsWith("2."), null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__editor?.getModel()?.uri.path.includes("02-variables"), null, { timeout: 60000 });
+  result.advancedTo = await page.textContent("#lesson-title");
   await page.waitForTimeout(1500); // the debounced localStorage copy
   const stored = await page.evaluate(() => ({ progress: localStorage.getItem("lessons/go/progress"), files: localStorage.getItem("lessons/go/files") }));
   result.progress = JSON.parse(stored.progress);
@@ -93,6 +110,17 @@ try {
   await page.waitForFunction(() => window.__editor?.getModel()?.getValue().includes("I am learning Go"), null, { timeout: 60000 });
   result.reloadRestoreMs = Date.now() - t;
   result.doneShown = await page.isVisible("#lesson-done");
+
+  // Start over: confirm, and the starter file is back in the editor and
+  // in localStorage.
+  t = Date.now();
+  page.once("dialog", (d) => d.accept());
+  await page.click("#btn-restart");
+  await page.waitForFunction(() => window.__editor?.getModel()?.getValue().includes("Hello, world!"), null, { timeout: 60000 });
+  await page.waitForTimeout(1500);
+  const after = JSON.parse(await page.evaluate(() => localStorage.getItem("lessons/go/files")));
+  if (!after.files["01-hello/main.go"]?.includes("Hello, world!")) throw new Error("Start over did not reach localStorage");
+  result.startOverMs = Date.now() - t;
 
   // Narrow screen: one pane at a time.
   await page.setViewportSize({ width: 390, height: 844 });

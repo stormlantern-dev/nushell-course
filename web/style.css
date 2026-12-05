@@ -95,6 +95,7 @@ main {
 #lesson-body strong { color: var(--text); }
 #lesson-body ul { padding-left: 1.2rem; }
 .lesson-actions { display: flex; gap: 0.5rem; padding: 0.6rem 1rem; border-top: 1px solid var(--surface0); }
+.lesson-actions .subtle { margin-left: auto; color: var(--subtext); }
 
 button, select {
   font: inherit;
