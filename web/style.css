@@ -193,3 +193,21 @@ button.primary:hover { filter: brightness(1.08); }
 @font-face { font-family: "JetBrainsMono NFM"; src: url("./fonts/JetBrainsMonoNerdFontMono-Italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: block; }
 @font-face { font-family: "JetBrainsMono NFM"; src: url("./fonts/JetBrainsMonoNerdFontMono-BoldItalic.woff2") format("woff2"); font-weight: 700; font-style: italic; font-display: block; }
 @font-face { font-family: "JetBrainsMono NFM Icons"; src: url("./fonts/JetBrainsMonoNerdFontMono-Icons.woff2") format("woff2"); font-weight: 100 900; font-style: normal italic; font-display: block; }
+
+/* Which pane has the keyboard (IDE layout): the focused one gets an
+   accent line, the other is dimmed. Typing meant for the terminal must not
+   land in the editor unnoticed (and the other way round). */
+#work.ide #editor-pane, #work.ide #terminal-pane { position: relative; transition: opacity 0.12s; }
+#work.ide #editor-pane::before, #work.ide #terminal-pane::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: transparent;
+  z-index: 5;
+  pointer-events: none;
+}
+#work.ide #editor-pane:focus-within::before, #work.ide #terminal-pane:focus-within::before { background: var(--mauve); }
+#work.ide:focus-within #editor-pane:not(:focus-within),
+#work.ide:focus-within #terminal-pane:not(:focus-within) { opacity: 0.55; }
+#work.ide #editor-pane:focus-within .tab.active { color: var(--mauve); }

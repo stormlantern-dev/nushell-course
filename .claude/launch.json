@@ -2,6 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     { "name": "course", "runtimeExecutable": "node", "runtimeArgs": ["scripts/serve.mjs", "dist/nushell", "--port", "8080"], "port": 8080 },
-    { "name": "course-isolated", "runtimeExecutable": "node", "runtimeArgs": ["scripts/serve.mjs", "dist/nushell", "--port", "8081", "--isolate"], "port": 8081 }
+    { "name": "course-isolated", "runtimeExecutable": "node", "runtimeArgs": ["scripts/serve.mjs", "dist/nushell", "--port", "8081", "--isolate"], "port": 8081 },
+    { "name": "go-course", "runtimeExecutable": "node", "runtimeArgs": ["scripts/serve.mjs", "dist/go", "--port", "8732"], "port": 8732 }
   ]
 }
