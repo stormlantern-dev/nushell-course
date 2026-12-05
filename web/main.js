@@ -299,14 +299,18 @@ function installTouchScroll(term) {
     momentum = 0;
   };
 
+  // Touches on the terminal are ours: no native focus, no emulated mouse
+  // events. Only a tap (touchend without a swipe) focuses the terminal and
+  // so opens the keyboard; a swipe only scrolls.
   el.addEventListener("touchstart", (e) => {
     stopMomentum();
+    e.preventDefault();
     if (e.touches.length !== 1) return;
     startY = lastY = e.touches[0].clientY;
     lastT = performance.now();
     velocity = carry = 0;
     swiping = false;
-  }, { passive: true, capture: true });
+  }, { passive: false, capture: true });
 
   el.addEventListener("touchmove", (e) => {
     if (e.touches.length !== 1) return;
@@ -325,10 +329,17 @@ function installTouchScroll(term) {
   }, { passive: false, capture: true });
 
   el.addEventListener("touchend", (e) => {
-    if (!swiping) return; // a tap: ghostty-web focuses the terminal
-    // A swipe is not a tap: keep the keyboard as it was.
     e.preventDefault();
-    e.stopPropagation();
+    e.stopPropagation(); // not ghostty-web's own touchend, which focuses
+    if (e.touches.length) return; // fingers still down
+    if (!swiping) {
+      // A tap. Also when the terminal still has the focus but the keyboard
+      // was closed (back gesture): focusing again brings it back.
+      const ta = term.textarea;
+      if (document.activeElement === ta) ta.blur();
+      ta.focus({ preventScroll: true });
+      return;
+    }
     swiping = false;
     if (performance.now() - lastT > 80 || Math.abs(velocity) < 0.2) return;
     let prev = performance.now();

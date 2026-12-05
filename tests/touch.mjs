@@ -91,6 +91,22 @@ try {
   expect("swipe up returns to the bottom", (await vy()) === 0, `viewportY ${await vy()}`);
   expect("swipes send nothing to the shell", (await take()) === "");
 
+  // A swipe must not bring up the keyboard: with the terminal unfocused
+  // (keyboard closed), scrolling leaves it unfocused.
+  await page.evaluate(() => {
+    document.activeElement?.blur();
+    window.__focused = [];
+    document.addEventListener("focusin", (e) => window.__focused.push(e.target.tagName), { capture: true });
+  });
+  await swipe(200, 200, 500);
+  await page.waitForTimeout(800);
+  await swipe(200, 600, 150, 8, 30); // slow, short swipe: no momentum
+  await page.waitForTimeout(1500);
+  const focused = await page.evaluate(() => ({ active: document.activeElement?.tagName, events: window.__focused }));
+  expect("a swipe does not focus the terminal (no keyboard)", focused.events.length === 0 && focused.active !== "TEXTAREA", JSON.stringify(focused));
+  await swipe(200, 650, 100, 10, 16);
+  await page.waitForTimeout(1500);
+
   // A tap is still a tap: no scroll.
   await page.evaluate(() => document.activeElement?.blur());
   await page.touchscreen.tap(200, 400);

@@ -393,7 +393,13 @@ round trip per file open (not measured for the course's few files).
   0.4.0 scrolls on wheel events only. `installTouchScroll` turns a vertical
   swipe into scrollback movement (momentum after release; arrow keys in the
   alternate screen, like the wheel); a touch under 8 px stays a tap, which
-  focuses the terminal. `#terminal` has `touch-action: none`.
+  focuses the terminal. `#terminal` has `touch-action: none`. Only a tap
+  opens the keyboard (reported 2026-12-05: a swipe opened it too): the
+  handler cancels `touchstart` and `touchend`, so neither the browser nor
+  ghostty-web's own touchend focuses anything, and focuses the textarea
+  itself on a tap (blur first if it has the focus, so a keyboard closed
+  with the back gesture comes back). Taps no longer reach ghostty-web as
+  clicks; nothing is lost, its links open on Ctrl/Cmd+click only.
 - Key bar: on `(pointer: coarse)` screens (or `?keys=1`) two rows that
   share the screen's width: Esc, Tab, sticky Ctrl, ^C, arrows; and
   `| $ { } ( ) [ ] ' "`, which phone keyboards hide past their first
@@ -405,7 +411,8 @@ round trip per file open (not measured for the course's few files).
   keyboard (Chrome on Android; Safari ignores it). Ctrl applies to the next
   input on its way to the pty, so it works for soft-keyboard text too.
   `tests/touch.mjs` (Chromium mobile emulation, CDP touch events) checks
-  swipe, momentum, tap, every kind of key, and Ctrl+c stopping `sleep`.
+  swipe, momentum, a swipe leaving the focus alone, tap, every kind of
+  key, and Ctrl+c stopping `sleep`.
   *Not yet verified on a real phone.*
 - Box-drawing characters are drawn from the font, so Nushell's table
   borders show small gaps between lines at the default line height.
