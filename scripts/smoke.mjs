@@ -1,9 +1,9 @@
-// Boot build/course.erofs in Node and run nu non-interactively.
+// Boot build/nushell.erofs in Node and run nu non-interactively.
 //   node scripts/smoke.mjs ['nu code']
 import { createKernel } from "unkernel";
 const code = process.argv[2] ?? "version | select version build_target | to nuon";
 const t0 = performance.now();
-const vm = await createKernel({ distro: new URL("../build/course.erofs", import.meta.url).pathname, memoryMiB: 512 });
+const vm = await createKernel({ distro: new URL("../build/nushell.erofs", import.meta.url).pathname, memoryMiB: 512 });
 const t1 = performance.now();
 const r = await vm.exec("nu", ["-c", code], { env: { TERM: "xterm-256color" } });
 const t2 = performance.now();

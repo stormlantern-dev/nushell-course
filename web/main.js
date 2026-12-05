@@ -1,5 +1,6 @@
-// Boots the course: ghostty-web draws the terminal, unkernel runs Linux in
-// WebAssembly, and Nushell runs on a pty in that Linux.
+// Boots a course track: ghostty-web draws the terminal, unkernel runs
+// Linux in WebAssembly, and Nushell runs on a pty in that Linux. Tracks with
+// the "ide" layout (Go) add a lesson pane and an editor (ide.js).
 //
 // keypress → ghostty-web → pty.write() → unkernel (kernel worker) → nu
 // nu → pty.output → term.write() → ghostty-web renders
@@ -8,18 +9,29 @@
 //   ?distro=URL   image to boot (default: the course image)
 //   ?shell=sh     run a POSIX shell instead of nu (spike / debugging)
 //   ?worker=0     run the kernel on the page's thread instead of a worker
-//   ?mem=MiB      guest memory (default 256)
+//   ?mem=MiB      guest memory (default: the track's, track.nuon)
 import { init, Terminal, FitAddon } from "ghostty-web";
 import { checkSupport, createKernel } from "unkernel";
 
 const params = new URLSearchParams(location.search);
+// The track this page is (index.html, filled in by scripts/build-site.nu
+// from tracks/<id>/track.nuon); the defaults are the Nushell track's.
+const TRACK = {
+  id: "nushell",
+  layout: "terminal",
+  memory_mib: 256,
+  progress_key: "lessons/nushell/progress",
+  osc_app: "nushell-course",
+  state_dir: ".local/share/nushell-course",
+  ...JSON.parse(document.querySelector('meta[name="course-track"]')?.content || "{}"),
+};
 // The image this build ships, named by its content (index.html, filled in
 // by scripts/build-site.nu).
 const DISTRO = params.get("distro") ?? document.querySelector('meta[name="course-distro"]')?.content ?? "./distros/course.erofs";
 const BUILD = document.querySelector('meta[name="course-build"]')?.content ?? "dev";
 const SHELL = params.get("shell") ?? "nu";
 const WORKER = params.get("worker") !== "0";
-const MEM = Number(params.get("mem") ?? 256);
+const MEM = Number(params.get("mem") ?? TRACK.memory_mib);
 
 // index.html inserts this module from a script, so it may run before the
 // body is parsed.
@@ -35,16 +47,17 @@ const status = (text, cls = "") => {
 
 // Measured facts for the README/NOTES, readable from devtools or a test
 // driver as window.__course.
-const metrics = { t0: performance.now(), marks: {}, userAgent: navigator.userAgent, build: BUILD };
+const metrics = { t0: performance.now(), marks: {}, userAgent: navigator.userAgent, build: BUILD, track: TRACK.id };
 window.__course = metrics;
 const mark = (name) => {
   metrics.marks[name] = Math.round(performance.now() - metrics.t0);
 };
 
 // Lesson progress, kept in this browser only (README, "Progress").
-// localStorage is shared with the whole blog origin, so this one key is all
-// the course uses. Stored: { v: 1, passed: [lesson ids], current: id|null }.
-const PROGRESS_KEY = "lessons/nushell/progress";
+// localStorage is shared with the whole blog origin, so each track uses
+// only keys under its own prefix (lessons/<track>/...). Stored:
+// { v: 1, passed: [lesson ids], current: id|null }.
+const PROGRESS_KEY = TRACK.progress_key;
 const PROGRESS_VERSION = 1;
 
 // Accept only the expected shape; anything else counts as no progress.
@@ -78,13 +91,13 @@ function saveProgress(p) {
 }
 
 // The trainer reports progress with a private OSC sequence in its output:
-//   ESC ] 7737 ; nushell-course ; <json> BEL   (or ESC \ instead of BEL)
+//   ESC ] 7737 ; <osc_app> ; <json> BEL   (or ESC \ instead of BEL)
 // This takes those sequences out of the pty's bytes, also when one is split
 // across chunks, and hands their JSON to onMessage. Everything else passes
 // through unchanged.
 function oscFilter(onMessage) {
   const PREFIX = new TextEncoder().encode("\x1b]7737;");
-  const APP = "nushell-course;";
+  const APP = `${TRACK.osc_app};`;
   const MAX = 64 * 1024;
   let carry = new Uint8Array(0);
   const prefixAt = (d, i) => {
@@ -471,7 +484,7 @@ function installFit(term, fit, box) {
 }
 
 function showProblem(title, lines) {
-  document.getElementById("terminal").hidden = true;
+  document.getElementById("work").hidden = true;
   const el = document.getElementById("problem");
   el.hidden = false;
   el.innerHTML = `<h2></h2><ul></ul><p>This course runs Linux in your browser and needs
@@ -558,7 +571,7 @@ async function main() {
   const saved = SHELL === "nu" ? loadProgress() : null;
   if (saved && (saved.passed.length || saved.current)) {
     try {
-      await vm.exec("sh", ["-c", 'mkdir -p "$HOME/.local/share/nushell-course" && cat > "$HOME/.local/share/nushell-course/progress.json"'], {
+      await vm.exec("sh", ["-c", 'mkdir -p "$HOME/$1" && cat > "$HOME/$1/progress.json"', "sh", TRACK.state_dir], {
         input: JSON.stringify(saved),
       });
       metrics.progressRestored = saved;
@@ -566,6 +579,24 @@ async function main() {
       console.warn("progress not restored", e);
     }
     mark("progressRestored");
+  }
+
+  // The IDE layout: lesson pane, editor, and the learner's files mounted
+  // at ~/course before the shell starts (ide.js).
+  let ide = null;
+  if (TRACK.layout === "ide") {
+    status("loading the editor…");
+    const { setupIde } = await import("./ide.js");
+    const meta = (n) => document.querySelector(`meta[name="${n}"]`)?.content;
+    ide = await setupIde({
+      vm,
+      track: TRACK,
+      monacoBase: new URL(meta("course-monaco") ?? "./vendor/monaco/", location.href),
+      lessonsUrl: new URL(meta("course-lessons") ?? "./lessons.json", location.href),
+      status,
+      mark,
+    });
+    window.__ide = ide;
   }
 
   status(`starting ${SHELL}…`);
@@ -576,8 +607,15 @@ async function main() {
   });
   mark("shellSpawned");
 
+  ide?.attach(pty);
   let first = true;
-  const filter = oscFilter(saveProgress);
+  const decoder = new TextDecoder();
+  // Progress records go to localStorage; the IDE gets everything.
+  const filter = oscFilter((msg) => {
+    const progress = cleanProgress(msg);
+    if (progress) saveProgress(progress);
+    ide?.onMessage(msg, progress);
+  });
   pty.output
     .pipeTo(
       new WritableStream({
@@ -589,6 +627,7 @@ async function main() {
           }
           const shown = filter(chunk);
           if (shown.length) term.write(shown);
+          if (ide) ide.output(decoder.decode(shown, { stream: true }));
         },
       }),
     )
@@ -597,6 +636,7 @@ async function main() {
   term.onData((data) => pty.write(keys ? keys.apply(data) : data));
   term.onResize(({ cols, rows }) => pty.resize(cols, rows));
   installFit(term, fit, document.getElementById("terminal"));
+  ide?.start(saved);
 
   pty.ended.then(
     (end) => {

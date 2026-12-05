@@ -11,7 +11,7 @@ const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
 const which = opt("--browser", "chromium");
 const rounds = Number(opt("--rounds", "60"));
 const port = 19000 + Math.floor(Math.random() * 1000);
-const server = spawn(process.execPath, ["scripts/serve.mjs", "dist", "--port", String(port)], { stdio: ["ignore", "pipe", "inherit"] });
+const server = spawn(process.execPath, ["scripts/serve.mjs", "dist/nushell", "--port", String(port)], { stdio: ["ignore", "pipe", "inherit"] });
 await new Promise((r) => server.stdout.once("data", r));
 
 const browser = which === "firefox"

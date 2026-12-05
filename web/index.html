@@ -4,9 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <title>Nushell course</title>
-  <!-- Filled in by scripts/build-site.nu: this build's id and its image. -->
+  <!-- Filled in by scripts/build-site.nu: this build's id, its image, the
+       track (tracks/<id>/track.nuon) and, for the IDE layout, the editor
+       and the lessons. -->
   <meta name="course-build" content="dev">
   <meta name="course-distro" content="./distros/course.erofs">
+  <meta name="course-track" content="{}">
   <meta name="description" content="An interactive Nushell course that runs a real Linux and Nushell in your browser tab. No install, no server.">
   <!-- social-meta: Open Graph and Twitter tags with absolute URLs, inserted
        here by scripts/build-site.nu --site-url (none in local builds) -->
@@ -64,10 +67,45 @@
 <body>
   <header>
     <span class="title">Nushell course</span>
+    <nav id="pane-switch" aria-label="Panes">
+      <button data-pane="lesson" aria-pressed="true">Lesson</button>
+      <button data-pane="code" aria-pressed="false">Code</button>
+      <button data-pane="terminal" aria-pressed="false">Terminal</button>
+    </nav>
     <span id="status" class="status">loading…</span>
   </header>
   <main>
-    <div id="terminal"></div>
+    <!-- The IDE layout (ide.js): shown only for tracks that use it. -->
+    <aside id="lesson-pane" hidden>
+      <div class="lesson-nav">
+        <button id="prev" title="Previous lesson" aria-label="Previous lesson">‹</button>
+        <select id="lesson-select" aria-label="Lesson"></select>
+        <button id="next" title="Next lesson" aria-label="Next lesson">›</button>
+      </div>
+      <h1 id="lesson-title"></h1>
+      <p id="lesson-done" class="done" hidden>✓ Done</p>
+      <article id="lesson-body"></article>
+      <div class="lesson-actions">
+        <button id="btn-run" class="primary" title="Save and run (Ctrl+Enter)">▶ Run</button>
+        <button id="btn-check" class="primary" title="Save and check your code">✓ Check</button>
+        <button id="btn-hint" title="Show a hint in the terminal">Hint</button>
+      </div>
+    </aside>
+    <section id="work">
+      <div id="editor-pane" hidden>
+        <div class="editor-bar">
+          <div id="tabs" role="tablist"></div>
+          <button id="btn-format" title="Format with gofmt">gofmt</button>
+          <button id="btn-term" title="Show or hide the terminal (Ctrl+`)">Terminal</button>
+        </div>
+        <div id="editor"></div>
+        <p id="editor-empty">Open a lesson to see its files here.</p>
+      </div>
+      <div id="splitter" role="separator" aria-orientation="horizontal" hidden></div>
+      <div id="terminal-pane">
+        <div id="terminal"></div>
+      </div>
+    </section>
     <div id="problem" hidden></div>
   </main>
   <div id="keys" role="toolbar" aria-label="Terminal keys" hidden></div>

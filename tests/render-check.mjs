@@ -6,7 +6,7 @@ import { chromium } from "playwright-core";
 const args = process.argv.slice(2);
 const label = args.includes("--label") ? args[args.indexOf("--label") + 1] : "now";
 const port = 19500 + Math.floor(Math.random() * 400);
-const server = spawn(process.execPath, ["scripts/serve.mjs", "dist", "--port", String(port)], { stdio: ["ignore", "pipe", "inherit"] });
+const server = spawn(process.execPath, ["scripts/serve.mjs", "dist/nushell", "--port", String(port)], { stdio: ["ignore", "pipe", "inherit"] });
 await new Promise((r) => server.stdout.once("data", r));
 const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", headless: true });
 const page = await browser.newPage({ viewport: { width: 900, height: 560 }, deviceScaleFactor: 2 });

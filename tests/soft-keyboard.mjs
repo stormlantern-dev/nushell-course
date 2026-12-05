@@ -13,7 +13,7 @@ import { chromium, firefox } from "playwright-core";
 const args = process.argv.slice(2);
 const which = args.includes("--browser") ? args[args.indexOf("--browser") + 1] : "chromium";
 const port = 19000 + Math.floor(Math.random() * 1000);
-const server = spawn(process.execPath, ["scripts/serve.mjs", "dist", "--port", String(port)], { stdio: ["ignore", "pipe", "inherit"] });
+const server = spawn(process.execPath, ["scripts/serve.mjs", "dist/nushell", "--port", String(port)], { stdio: ["ignore", "pipe", "inherit"] });
 await new Promise((r) => server.stdout.once("data", r));
 
 const browser = which === "firefox"

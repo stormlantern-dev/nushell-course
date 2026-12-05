@@ -1,0 +1,7 @@
+{
+  title: "HTTP handlers and httptest"
+  files: ["notes.go"]
+  run: "go build"
+  hint: "Make a `server` struct (a mutex, the notes, the next id), register its methods with `mux.HandleFunc(\"GET /notes/{id}\", s.get)` and so on, and write every response through one helper that sets `Content-Type`, then calls `w.WriteHeader(status)`, then `json.NewEncoder(w).Encode(v)`. Read the id with `strconv.Atoi(r.PathValue(\"id\"))`."
+  check: { kind: "test" }
+}

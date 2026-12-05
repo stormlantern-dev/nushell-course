@@ -1,0 +1,7 @@
+{
+  title: "Arrays and slices"
+  files: ["sliceops.go"]
+  run: "go build"
+  hint: "Give `Reverse` its own array: `out := make([]int, len(s))`, then fill `out[len(s)-1-i]`. In `Evens`, start from `var out []int` and `append`; never `s[:0]`. In `Chunk`, step `i` by `n` and take `s[i:min(i+n, len(s))]`."
+  check: { kind: "test" }
+}

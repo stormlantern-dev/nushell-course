@@ -1,0 +1,7 @@
+{
+  title: "Maps"
+  files: ["words.go"]
+  run: "go build"
+  hint: "Start `WordCount` with `counts := make(map[string]int)`; `counts[w]++` works for new words because a missing key reads as 0. In `MostCommon`, a word wins if `c > n || (c == n && w < word)`. `Merge` writes into a new map, never into `a`."
+  check: { kind: "test" }
+}

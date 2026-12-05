@@ -1,0 +1,31 @@
+# The Nushell track: a terminal with Nushell, lessons shown in the
+# terminal by the trainer (rootfs/opt/training/).
+{
+  id: "nushell"
+  title: "Nushell course"
+  # Page layout: "terminal" (the terminal fills the page) or "ide"
+  # (lesson pane, editor and terminal).
+  layout: "terminal"
+  # Guest memory in MiB.
+  memory_mib: 256
+  # The image's identity (scripts/build-image.nu): the distro name keeps a
+  # data disk apart from other images, the UUID is the erofs volume's.
+  distro: "nucourse"
+  uuid: "6e75636f-7572-7365-0000-000000000001"
+  # Where the page keeps progress (localStorage, shared with the blog's
+  # origin) and how the trainer reports it (OSC 7737 ; <osc_app> ; json).
+  progress_key: "lessons/nushell/progress"
+  osc_app: "nushell-course"
+  state_dir: ".local/share/nushell-course"
+  # Extra parts of the image, besides Alpine, Nushell and rootfs/.
+  go: false
+  site: {
+    welcome: "Welcome to the Nushell course!"
+    description: "An interactive Nushell course that runs a real Linux and Nushell in your browser tab. No install, no server."
+    og_title: "Learn Nushell in your browser"
+    og_description: "An interactive Nushell course: a real Linux and Nushell running in your browser tab. No install, no server."
+    og_alt: "Link card: \"Learn Nushell in your browser\" and blog.stormlantern.nl/lessons/nushell, beside the course terminal running a Nushell pipeline over services.csv and its result as a rounded table, on the teal storm picture of the Stormlantern blog."
+    og_image: "og-image.jpg"
+    url: "https://blog.stormlantern.nl/lessons/nushell/"
+  }
+}

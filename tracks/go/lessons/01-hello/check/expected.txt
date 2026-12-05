@@ -1,0 +1,2 @@
+Hello, Go!
+I am learning Go in my browser.

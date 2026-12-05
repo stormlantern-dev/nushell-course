@@ -1,0 +1,7 @@
+{
+  title: "defer, panic and recover"
+  files: ["defer.go"]
+  run: "go build"
+  hint: "`recover()` only works in a function that is itself deferred: `defer func() { if r := recover(); r != nil { err = ... } }()`. Because the results are named, the deferred function can set them. In `OpenAll`, defer a closure that appends to the named result `log`."
+  check: { kind: "test" }
+}

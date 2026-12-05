@@ -1,0 +1,7 @@
+{
+  title: "Mutexes and shared state"
+  files: ["counter.go"]
+  run: "go build"
+  hint: "Put a `sync.RWMutex` next to the map in the struct and make `NewSafeCounter` create the map. Every method starts with `c.mu.Lock()` (or `RLock` for reading) and `defer c.mu.Unlock()`; `Snapshot` copies into a new map while it holds the lock (`maps.Clone` does that)."
+  check: { kind: "test" }
+}

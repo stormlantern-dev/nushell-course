@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { chromium } from "playwright-core";
 
 const port = 19000 + Math.floor(Math.random() * 1000);
-const server = spawn(process.execPath, ["scripts/serve.mjs", "dist", "--port", String(port)], { stdio: ["ignore", "pipe", "inherit"] });
+const server = spawn(process.execPath, ["scripts/serve.mjs", "dist/nushell", "--port", String(port)], { stdio: ["ignore", "pipe", "inherit"] });
 await new Promise((r) => server.stdout.once("data", r));
 const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", headless: true });
 const context = await browser.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });

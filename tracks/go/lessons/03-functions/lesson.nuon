@@ -1,0 +1,7 @@
+{
+  title: "Functions and multiple results"
+  files: ["calc.go"]
+  run: "go build"
+  hint: "With named results, set `q` and `r` and write a bare `return`. In `MinMax`, `nums` is an `[]int`: handle `len(nums) == 0` first, then start `lo` and `hi` at `nums[0]`. In `Apply`, call `f(n)` like any other function."
+  check: { kind: "test" }
+}

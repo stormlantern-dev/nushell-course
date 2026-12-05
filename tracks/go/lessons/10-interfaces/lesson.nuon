@@ -1,0 +1,7 @@
+{
+  title: "Interfaces"
+  files: ["shapes.go", "describe.go"]
+  run: "go build"
+  hint: "`TotalArea` calls `s.Area()` on each element; it never needs to know the concrete type. In `Describe`, write `switch x := v.(type)` and order the cases: `case Shape:` must come before `case fmt.Stringer:`, because a `Circle` is both."
+  check: { kind: "test" }
+}

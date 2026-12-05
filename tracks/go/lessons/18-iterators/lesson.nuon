@@ -1,0 +1,7 @@
+{
+  title: "Iterators"
+  files: ["iterators.go"]
+  run: "go build"
+  hint: "Every iterator here has the shape `return func(yield func(int) bool) { ... }`, and every `yield(v)` call must be `if !yield(v) { return }`. In `Take`, return right after yielding the n-th value instead of reading one more from `seq`."
+  check: { kind: "test" }
+}

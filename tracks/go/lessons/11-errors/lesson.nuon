@@ -1,0 +1,7 @@
+{
+  title: "Errors are values"
+  files: ["kv.go"]
+  run: "go build"
+  hint: "`strings.Cut(s, \"=\")` splits at the first `=` and reports whether it found one. In `ParseConfig`, wrap with `fmt.Errorf(\"line %d: %w\", n, err)`: `%w`, not `%v`, keeps the sentinel findable by `errors.Is`."
+  check: { kind: "test" }
+}

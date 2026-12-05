@@ -1,0 +1,7 @@
+{
+  title: "Strings, bytes and runes"
+  files: ["text.go"]
+  run: "go build"
+  hint: "Convert to `[]rune(s)` to reverse by character, then back with `string(r)`. For `IsPalindrome`, collect `unicode.ToLower(r)` for every `r` where `unicode.IsLetter(r)`, then compare from both ends. `len(s)` counts bytes; `utf8.RuneCountInString(s)` counts runes."
+  check: { kind: "test" }
+}

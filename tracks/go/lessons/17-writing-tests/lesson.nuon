@@ -1,0 +1,6 @@
+{
+  title: "Writing tests"
+  files: ["slugify_test.go", "slugify.go"]
+  hint: "Think of one input per rule in `Slugify`'s doc comment: an uppercase letter, a run of several separators, a separator at the start and at the end, a digit. Add a row to the table for each, then run `go test -v`."
+  check: { kind: "tests" }
+}
