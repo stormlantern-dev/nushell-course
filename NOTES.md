@@ -400,6 +400,12 @@ round trip per file open (not measured for the course's few files).
   itself on a tap (blur first if it has the focus, so a keyboard closed
   with the back gesture comes back). Taps no longer reach ghostty-web as
   clicks; nothing is lost, its links open on Ctrl/Cmd+click only.
+  v0.1.7 still opened the keyboard when the finger lifted after a swipe
+  (reported 2026-12-05): the textarea had the focus from page load, just
+  without a keyboard, and Android shows it on the next touch. Now touch
+  screens get no focus at load, and a swipe drops a focus that has no
+  keyboard (`keyboardShown()`: the viewport well below the tallest seen
+  at this width); with the keyboard up, a swipe keeps it.
 - Key bar: on `(pointer: coarse)` screens (or `?keys=1`) two rows that
   share the screen's width: Esc, Tab, sticky Ctrl, ^C, arrows; and
   `| $ { } ( ) [ ] ' "`, which phone keyboards hide past their first

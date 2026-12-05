@@ -272,6 +272,20 @@ function installSoftKeyboardInput(term) {
 // through the scrollback, with momentum after the finger lifts; in the
 // alternate screen (a full-screen program) it sends arrow keys, as the
 // wheel does. A touch that moves less than SLOP stays a tap.
+// Whether a phone keyboard is showing. With `interactive-widget=
+// resizes-content` it shrinks the layout viewport (Chrome on Android), else
+// only the visual viewport (Safari): either is well below the tallest
+// height seen at this width.
+const tallest = new Map();
+function keyboardShown() {
+  const h = Math.max(innerHeight, tallest.get(innerWidth) ?? 0);
+  tallest.set(innerWidth, h);
+  const visible = Math.min(innerHeight, visualViewport?.height ?? innerHeight);
+  return visible < h - 120;
+}
+addEventListener("resize", keyboardShown);
+keyboardShown();
+
 function installTouchScroll(term) {
   const el = term.element;
   const SLOP = 8; // px before a touch counts as a swipe
@@ -319,6 +333,11 @@ function installTouchScroll(term) {
     if (!swiping) {
       swiping = true;
       lastY = startY + Math.sign(y - startY) * SLOP;
+      // A focused terminal without a keyboard (focused at load, or the
+      // keyboard closed with the back gesture): Android brings the
+      // keyboard up when the finger lifts. Let go of the focus instead;
+      // with the keyboard up, a swipe keeps it.
+      if (document.activeElement === term.textarea && !keyboardShown()) term.textarea.blur();
     }
     e.preventDefault(); // no page bounce or pull-to-refresh
     const dy = y - lastY, dt = Math.max(1, t - lastT);
@@ -513,7 +532,9 @@ async function main() {
   const keys = params.get("keys") === "1" || matchMedia("(pointer: coarse)").matches ? installKeyBar(term, bar, softKeyboard) : null;
   if (params.get("keys") === "1") bar.classList.add("forced");
   fit.fit();
-  term.focus();
+  // On a touch screen the keyboard waits for a tap: a focus without one
+  // shows no keyboard, but Android brings it up on the next touch.
+  if (!matchMedia("(pointer: coarse)").matches) term.focus();
   term.write("\x1b[38;2;203;166;247mBooting Linux in your browser…\x1b[0m\r\n");
 
   status("loading the kernel…");

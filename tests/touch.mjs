@@ -49,6 +49,7 @@ try {
   await page.goto(`http://localhost:${port}/`);
   await page.waitForFunction(() => window.__term, null, { timeout: 30000 });
   await waitFor("0/11");
+  expect("no focus at load on a touch screen (keyboard waits for a tap)", await page.evaluate(() => document.activeElement !== window.__term.textarea));
   const bar = await page.evaluate(() => {
     const b = document.getElementById("keys");
     return { visible: !b.hidden && getComputedStyle(b).display !== "none", buttons: b.querySelectorAll("button").length, h: b.getBoundingClientRect().height };
@@ -104,6 +105,25 @@ try {
   await page.waitForTimeout(1500);
   const focused = await page.evaluate(() => ({ active: document.activeElement?.tagName, events: window.__focused }));
   expect("a swipe does not focus the terminal (no keyboard)", focused.events.length === 0 && focused.active !== "TEXTAREA", JSON.stringify(focused));
+  await swipe(200, 650, 100, 10, 16);
+  await page.waitForTimeout(1500);
+
+  // Focused without a keyboard (as after the back gesture): Android would
+  // bring the keyboard up when the finger lifts, so a swipe lets go of
+  // the focus.
+  await page.evaluate(() => window.__term.textarea.focus());
+  await swipe(200, 200, 500, 8, 30);
+  await page.waitForTimeout(300);
+  expect("a swipe drops a focus that has no keyboard", await page.evaluate(() => document.activeElement !== window.__term.textarea));
+  // With the keyboard up (the viewport shrinks), a swipe keeps it.
+  await page.evaluate(() => window.__term.textarea.focus());
+  await page.setViewportSize({ width: 393, height: 500 });
+  await page.waitForTimeout(300);
+  await swipe(200, 150, 400, 8, 30);
+  await page.waitForTimeout(300);
+  expect("a swipe keeps the keyboard that is up", await page.evaluate(() => document.activeElement === window.__term.textarea));
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.waitForTimeout(300);
   await swipe(200, 650, 100, 10, 16);
   await page.waitForTimeout(1500);
 
