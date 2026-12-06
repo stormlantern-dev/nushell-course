@@ -396,14 +396,46 @@ every work file to the build epoch and builds with `go build -o
 (`~/course/<lesson>`) get the same epoch times.
 
 With that, two builds gave identical Go build caches, but gopls's file
-cache still differed: its `analysis` (facts) and `typerefs` values encode
-maps in Go's random iteration order (same size, same names, different
-order), and goimports's index has a random number in its name and a time
+cache still differed. Its `analysis` (facts) and `typerefs` values
+encoded Go maps in random iteration order (same size, same names,
+different order): `typerefs`' `encode()` ranges over a map (upstream's
+comment there: "move sort to encoder. Determinism is good"), and the
+analysis summary's `actionMap` is written by gopls's frob codec in map
+order. goimports's index has a random number in its name and a time
 inside. The other kinds (export data, xrefs, method sets, tests,
-diagnostics; 231 entries each) were identical. The warm step therefore
-leaves out the `analysis` and `typerefs` entries, the values only they
-use, and `~/.cache/goimports`; gopls computes those in the guest when it
-needs them. That gopls cache is 8.9 MB instead of 13 MB.
+diagnostics; 231 entries each) were identical. Dropping `analysis` and
+`typerefs` made the image reproducible but cost the editor 2.5–3.5 s on
+the first completion (`tests/ide.mjs`, Chromium, back to back: 2.8 s
+with them, 5.3 s without; issue #3).
+
+So the image's gopls is built from the pinned module source with
+`image/gopls-deterministic.patch`: frob writes map entries sorted by
+their encoded key, and typerefs encodes its classes sorted by name (the
+decoder sorts anyway, so the order carries no meaning). Two warm runs of
+the patched gopls then gave identical `typerefs`; `analysis` still
+differed, and not only in order: the set of facts depends on the order
+gopls analyses packages in (one run had a `ptrtoerror` fact for
+`crypto/internal/fips140/aes.KeySizeError`, the other not), and an
+analysis key covers its dependencies' results. The warm step therefore
+leaves out the `analysis` entries (and the values only they used) and
+`~/.cache/goimports`; gopls computes them in the guest when needed.
+Everything else in gopls's cache, `typerefs` included, was identical
+across the two runs (11 MB).
+
+The last difference was mkfs.erofs's own: with `--mkfs-time
+--preserve-mtime` every file keeps its time, but the packed file
+(`-Efragments`' shared tail fragments, an internal inode) gets the
+wall-clock time of the build; two builds with identical caches (c1, c2)
+differed in exactly those 12 bytes (`dump.erofs --nid=<packed nid>`).
+The Nushell image never had this, since `--all-time` gives every inode the
+fixed time. `pack` in `build-image.nu` now sets that inode's mtime to the
+build epoch after mkfs (`--packed-time`; the superblock checksum covers
+only the superblock). With that, c1 and c2 were byte-identical.
+
+Across architectures: the same tree packed by the pinned builder on amd64
+and on arm64 (qemu) gave images of the same size that differed only in
+one directory's mtime, the extraction time of that test's own tree;
+mkfs.erofs itself gives the same bytes on both.
 
 **Toolchain size.** The release unpacks to 271 MB: `src/` 157 MB,
 `pkg/tool/` 66 MB, `bin/` 19 MB. The image drops `src/cmd/` (the

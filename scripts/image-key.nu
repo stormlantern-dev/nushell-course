@@ -11,7 +11,8 @@
 # versions, erofs_opts, source_date_epoch; go and warm for a track with Go; not the
 # font, which the image does not use); the track's track.nuon apart from
 # its site texts; and every file under tracks/common/rootfs/ and
-# tracks/<track>/rootfs/ (and lessons/, and scripts/warm-go-cache.sh, for
+# tracks/<track>/rootfs/ (and lessons/, scripts/warm-go-cache.sh and
+# image/gopls-deterministic.patch, for
 # a track with Go), hidden ones included, by path, mode and content. The
 # build is reproducible, so the same key means the same image bytes.
 
@@ -29,7 +30,7 @@ def inputs [root: path, track: string] {
         | each {|f| { path: ($f.name | path relative-to $root), mode: $f.mode, sha256: (open --raw $f.name | hash sha256) } }
         | sort-by path
     )
-    let scripts = [scripts/build-image.nu] | append (if $t.go { [scripts/warm-go-cache.sh] } else { [] })
+    let scripts = [scripts/build-image.nu] | append (if $t.go { [scripts/warm-go-cache.sh image/gopls-deterministic.patch] } else { [] })
     [
         { path: "image/pins.nuon (image keys)", mode: "", sha256: ($pins | to nuon | hash sha256) }
         { path: $"tracks/($track)/track.nuon \(image keys\)", mode: "", sha256: ($t | reject site | to nuon | hash sha256) }

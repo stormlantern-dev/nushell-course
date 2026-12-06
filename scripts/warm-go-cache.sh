@@ -72,18 +72,23 @@ rm -rf "$HOME/course"
 
 # Reproducible: gopls's file cache (internal/filecache) keeps each value
 # once under its SHA-256 (<hash>-cas) and an index entry per key
-# (<key>-<kind>) holding that hash. Its "analysis" (facts) and "typerefs"
-# values encode maps in Go's random iteration order, so the same package
-# gives different bytes in every build; the other kinds (export data,
-# xrefs, method sets, tests, diagnostics) came out identical. Leave those
-# two kinds out, with the values only they used, and goimports's index
-# (a name with a random number, a time inside): gopls computes them in the
-# guest when needed.
+# (<key>-<kind>) holding that hash. Stock gopls writes its "typerefs" and
+# "analysis" values with Go maps in random iteration order;
+# image/gopls-deterministic.patch fixes that. The set of analysis facts
+# still varies with the order gopls analyses packages in (e.g. a
+# ptrtoerror fact for crypto/internal/fips140/aes present or not), and an
+# analysis key covers its dependencies' results, so it varies too. Leave
+# the "analysis" entries out, with the values only they used, and
+# goimports's index (a random number in its name, a time inside): gopls
+# computes them in the guest when needed. The other kinds (export data,
+# typerefs, xrefs, method sets, tests, diagnostics) are identical from
+# build to build.
 rm -rf "$HOME/.cache/goimports"
 for g in "$HOME"/.cache/gopls/*/; do
-  find "$g" -type f \( -name '*-analysis' -o -name '*-typerefs' \) -delete
+  find "$g" -type f -name '*-analysis' -delete
   find "$g" -type f -name '*-*' ! -name '*-cas' -exec sh -c 'for f; do od -An -v -tx1 "$f" | tr -d " \n"; echo; done' sh {} + | sort -u > /tmp/used
   find "$g" -type f -name '*-cas' | while read -r f; do
     h=$(basename "$f" -cas); grep -qx "$h" /tmp/used || rm -f "$f"; done
+  find "$g" -type d -empty -delete
 done
 du -sh "$HOME/.cache/gopls"

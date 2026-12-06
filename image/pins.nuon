@@ -29,8 +29,10 @@
     host_url: "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz"
     host_sha256: "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
     # gopls for the editor (web/lsp.js), built from source with the host
-    # Go for linux/arm64. The module sum is checked by the go command (and
-    # against sum.golang.org); its dependencies are fixed by gopls's go.sum.
+    # Go for linux/arm64, with image/gopls-deterministic.patch applied (a
+    # reproducible file cache). The module sum is checked against this pin
+    # (and the go command checks it against sum.golang.org); its
+    # dependencies are fixed by gopls's go.sum.
     gopls: "v0.24.0"
     gopls_sum: "h1:nPO/LffYa4sP62Ueuema5PPnZPGaZjGl+vZGvbTek4g="
   }
