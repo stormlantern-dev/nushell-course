@@ -37,6 +37,10 @@ header {
 }
 
 .title { color: var(--mauve); font-weight: 600; }
+.home { color: var(--subtext); text-decoration: none; white-space: nowrap; }
+.home:hover, .home:focus-visible { color: var(--text); text-decoration: underline; }
+/* On a phone the IDE header also holds the pane switch: keep only the arrow. */
+@media (max-width: 480px) { .home .label { display: none; } }
 .status { color: var(--subtext); font-size: 0.85rem; margin-left: auto; }
 .status.ok { color: var(--green); }
 .status.error { color: var(--red); }
