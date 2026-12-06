@@ -27,6 +27,38 @@ def fetch-pinned [url: string, dest: path, sha: string] {
     }
 }
 
+# gopls for linux/arm64, cross-compiled with the pinned host Go (the same
+# release as the guest's): -trimpath, no VCS stamp and an empty build id
+# give the same bytes on every machine. Module downloads go to
+# build/cache/gomod; the module's sum must be the pinned one.
+def build-gopls [root: path, go: record, dest: path] {
+    if ($dest | path exists) { return }
+    let hostgo = ($root | path join build cache $"host-go($go.version)")
+    if not ($hostgo | path join bin go | path exists) {
+        let tgz = $"build/cache/go($go.version).linux-amd64.tar.gz"
+        fetch-pinned $go.host_url $tgz $go.host_sha256
+        rm -rf $hostgo
+        mkdir $hostgo
+        ^tar -xzf $tgz -C $hostgo --strip-components=1
+    }
+    let tmp = ($root | path join build cache gopls-build)
+    rm -rf $tmp
+    mkdir $tmp
+    with-env {
+        GOPATH: $tmp, GOBIN: "", GOMODCACHE: ($root | path join build cache gomod), GOCACHE: ($tmp | path join cache),
+        GOOS: linux, GOARCH: arm64, CGO_ENABLED: "0", GOTOOLCHAIN: local, GOFLAGS: "-trimpath -buildvcs=false", GOPROXY: "https://proxy.golang.org", GOSUMDB: "sum.golang.org",
+    } {
+        ^($hostgo | path join bin go) install -ldflags "-s -w -buildid=" $"golang.org/x/tools/gopls@($go.gopls)"
+        let info = (^($hostgo | path join bin go) version -m ($tmp | path join bin linux_arm64 gopls))
+        if not ($info | str contains $"golang.org/x/tools/gopls\t($go.gopls)\t($go.gopls_sum)") {
+            error make { msg: $"gopls ($go.gopls): module sum is not the pinned ($go.gopls_sum)" }
+        }
+    }
+    cp ($tmp | path join bin linux_arm64 gopls) $dest
+    chmod -R u+w $tmp
+    rm -rf $tmp
+}
+
 # Run a command in the build container; fail loudly.
 def --wrapped in-box [box: string, ...cmd: string] {
     let r = (podman exec $box ...$cmd | complete)
@@ -90,7 +122,8 @@ def main [
     let tdir = ($root | path join tracks $track)
     if not ($tdir | path join track.nuon | path exists) { error make { msg: $"no track ($track) in tracks/" } }
     let t = (open ($tdir | path join track.nuon))
-    let box = $"course-image-build-($track)"
+    # One container per build (pid): two checkouts can build at once.
+    let box = $"course-image-build-($track)-($nu.pid)"
     mkdir build/cache
 
     # 1. Inputs, verified against the pins.
@@ -100,6 +133,8 @@ def main [
     fetch-pinned $pins.nushell.url $nu_tgz $pins.nushell.sha256
     let go_tgz = $"build/cache/go($pins.go.version).linux-arm64.tar.gz"
     if $t.go { fetch-pinned $pins.go.url $go_tgz $pins.go.sha256 }
+    let gopls_bin = $"build/cache/gopls-($pins.go.gopls)-go($pins.go.version)-linux-arm64"
+    if $t.go { build-gopls $root $pins.go $gopls_bin }
 
     # The image id names the inputs: Alpine image, Nushell (and Go), the
     # course trees, the build scripts, and how it is packed.
@@ -108,7 +143,7 @@ def main [
     let parts = [
         $pins.alpine.sha256 $pins.nushell.sha256 (tree-hash $root $trees) ($pins.erofs_opts | to nuon) ($pins.builder | to nuon)
         ($t | reject site | to nuon)
-    ] | append (if $t.go { [$pins.go.sha256 (sha256-of scripts/warm-go-cache.mjs)] } else { [] })
+    ] | append (if $t.go { [$pins.go.sha256 $pins.go.gopls_sum (sha256-of scripts/warm-go-cache.mjs)] } else { [] })
     let id_hash = ($parts | str join "\n" | hash sha256 | str substring 0..15)
     let image_id = $"($t.distro)-($pins.nushell.version)-($id_hash)"
     print $"image id: ($image_id)"
@@ -160,6 +195,8 @@ def main [
             # network), no telemetry.
             in-box $box sh -c "printf '\\n# Go course image\\nCGO_ENABLED=0\\nGOTOOLCHAIN=local\\nGOPROXY=off\\nGOSUMDB=off\\n' >> /stage/usr/local/go/go.env" | ignore
             in-box $box sh -c "ln -sf ../local/go/bin/go /stage/usr/bin/go && ln -sf ../local/go/bin/gofmt /stage/usr/bin/gofmt" | ignore
+            podman cp $gopls_bin $"($box):/stage/usr/local/bin/gopls"
+            in-box $box sh -c "chown 0:0 /stage/usr/local/bin/gopls && chmod 755 /stage/usr/local/bin/gopls" | ignore
             podman cp $lessons_dir $"($box):/stage/opt/training/lessons"
             in-box $box sh -c "chown -R 0:0 /stage/opt/training/lessons && chmod -R u=rwX,go=rX /stage/opt/training/lessons" | ignore
         }
@@ -193,12 +230,13 @@ def main [
             # written (Go's cache.go: "v1 <id> <out> %20d %20d\n"); fix it.
             let fixed = ($"($epoch)000000000" | fill --alignment right --width 20)
             in-box $box sh -c $"find /stage/home/user/.cache/go-build -name '*-a' -exec sed -i -E 's/^\(v1 [0-9a-f]{64} [0-9a-f]{64} +[0-9]+ \).{20}$/\\1($fixed)/' {} +" | ignore
-            # Every file at the fixed time, the cache's in 2100: Go touches
+            # Every file at the fixed time, the caches' in 2100: Go (and
+            # gopls's file cache, the same way) touches
             # a cache entry when it is older than an hour and trims entries
             # unused for 5 days. In the future, an entry is never touched
             # (which on the image's overlay would copy it into memory) nor
             # trimmed.
-            in-box $box sh -c $"find /stage -exec touch -h -d @($epoch) {} + && find /stage/home/user/.cache/go-build -exec touch -h -d @4102444800 {} +" | ignore
+            in-box $box sh -c $"find /stage -exec touch -h -d @($epoch) {} + && find /stage/home/user/.cache/go-build /stage/home/user/.cache/gopls -exec touch -h -d @4102444800 {} +" | ignore
             # 8b. The real pack, keeping those times.
             let size = (pack $box [...$pins.erofs_opts $"-T($epoch)" --mkfs-time --preserve-mtime] $t $image_id $dest)
             rm -f $warm_img

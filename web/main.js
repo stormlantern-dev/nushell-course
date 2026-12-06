@@ -200,6 +200,32 @@ const theme = {
 // keyboard cannot know: Enter, a key handled by ghostty-web (desktop keys,
 // Tab, arrows), a key-bar key, paste. Desktop typing never reaches the
 // textarea: ghostty-web cancels its keydown, so no input follows.
+// Copy and paste in the terminal, with the keys of a Linux terminal.
+// ghostty-web itself copies a selection when the mouse button is released
+// (and on a double click), pastes with Ctrl+V / Cmd+V (and Ctrl+Shift+V,
+// which reaches the browser's paste as well), and its right-click menu has
+// Copy and Paste. Ctrl+C stays the interrupt; these are added:
+//   Ctrl+Shift+C, Ctrl+Insert   copy the selection
+//   Shift+Insert                paste
+function installClipboardKeys(term) {
+  const copy = () => {
+    const text = term.getSelection();
+    if (text) navigator.clipboard?.writeText(text).catch(() => {});
+  };
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.type !== "keydown") return false;
+    if ((e.ctrlKey && e.shiftKey && e.code === "KeyC") || (e.ctrlKey && !e.shiftKey && e.code === "Insert")) {
+      copy();
+      return true; // handled: nothing goes to the shell
+    }
+    if (e.shiftKey && !e.ctrlKey && e.code === "Insert") {
+      navigator.clipboard?.readText().then((t) => t && term.paste(t)).catch(() => {});
+      return true;
+    }
+    return false;
+  });
+}
+
 function installSoftKeyboardInput(term) {
   const el = term.element;
   const ta = term.textarea;
@@ -539,6 +565,7 @@ async function main() {
   // "running in y|ur browser" after narrowing the window. Without the
   // overlay, scrolling with the wheel or touch still works.
   term.renderer.renderScrollbar = () => {};
+  installClipboardKeys(term);
   const softKeyboard = installSoftKeyboardInput(term);
   installTouchScroll(term);
   const bar = document.getElementById("keys");

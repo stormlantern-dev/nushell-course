@@ -139,13 +139,21 @@ def build-track [root: path, track: record, out: path, image: path, url: string,
         cp -r $"($mon)/min/vs" $"($stage)/monaco/"
         rm -f ...(glob $"($stage)/monaco/vs/{ts,css,html,json}*.worker*.js") ...(glob $"($stage)/monaco/vs/assets/{ts,css,html,json}.worker*.js") ...(glob $"($stage)/monaco/vs/{ts,css,html,json}Mode-*.js")
         cp ...(glob $"($stage)/monaco/vs/assets/editor.worker-*.js") $"($stage)/monaco/vs/assets/editor.worker.js"
+        # The whole editor (suggestions, parameter hints, hover, find, ...)
+        # is what vs/editor/editor.main loads apart from the language
+        # services' workers removed above: its "index-<hash>" module. ("vs/
+        # editor" alone is the API without those features.) A module with a
+        # fixed name, vs/course-editor, points ide.js at it.
+        let main = (open --raw $"($stage)/monaco/vs/editor/editor.main.js")
+        let index = ($main | parse --regex '"\.\./(?<m>index-[A-Za-z0-9_-]+)"' | get m | first)
+        'define("vs/course-editor",["./INDEX"],function(m){return m.monaco});' | str replace INDEX $index | save --raw --force $"($stage)/monaco/vs/course-editor.js"
         cp $"($mon)/LICENSE" $"($mon)/ThirdPartyNotices.txt" $"($stage)/monaco/"
     }
 
     # Name them by content. The fonts first: style.css refers to them.
     let fonts = $"fonts-(dir-hash $"($stage)/fonts")"
     mv $"($stage)/fonts" $"($out)/($fonts)"
-    cp web/main.js web/ide.js web/style.css $"($stage)/app/"
+    cp web/main.js web/ide.js web/lsp.js web/style.css $"($stage)/app/"
     if $ide { lessons-json $"tracks/($track.id)/lessons" | save --raw $"($stage)/app/lessons.json" }
     replace-in $"($stage)/app/style.css" 'url("./fonts/' $"url\(\"../($fonts)/"
     let app = $"app-(dir-hash $"($stage)/app")"
