@@ -289,6 +289,12 @@ def check [
         if ($value | describe) != ($expected | describe) {
             print $"  (paint yellow 'The types differ:') expected (paint peach ($expected | describe)), got (paint peach ($value | describe))."
         }
+        # A one-column table holding exactly the expected list: `select`
+        # where the lesson asks for `get` (a table vs. its values).
+        let cols = (if ($value | describe | str starts-with "table") { $value | columns } else { [] })
+        if ($expected | describe | str starts-with "list") and ($cols | length) == 1 and (($value | get $cols.0) == $expected) {
+            print $"  (paint yellow 'Almost:') you returned a table with one column, (paint peach $cols.0). The lesson asks for a list: (paint peach $'get ($cols.0)') gives just the values."
+        }
         print $"  (paint sub 'Stuck?') (paint peach $'lesson ($nr) --hint')\n"
     }
 }

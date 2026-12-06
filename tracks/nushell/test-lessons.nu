@@ -60,6 +60,8 @@ def main [] {
         ["unordered order-free", "check 6 { [[owner replicas]; [team-red 6] [team-blue 10] [team-green 4]] }", "Correct"]
         ["unknown lesson", "lesson 99", "no lesson 99"]
         ["range is a list", "check 3 { 1..3 }", "Not yet"]
+        ["select for get", "check 4 { open data/services.csv | sort-by replicas --reverse | first 3 | select name }", "get name"]
+        ["select for get, own command", "def slow-requests [ms: int] { open data/requests.json | where ms > $ms | select path }\ncheck 10 { slow-requests 300 }", "get path"]
     ]
     for n in $negatives {
         let r = (do $run $n.code)
