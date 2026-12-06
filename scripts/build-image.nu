@@ -15,8 +15,10 @@
 # elsewhere qemu-user registered in binfmt_misc (Arch: qemu-user-static
 # and qemu-user-static-binfmt; Debian/Ubuntu: qemu-user-static).
 # Inputs are pinned in image/pins.nuon and checked by SHA-256; the build is
-# reproducible (same inputs → same image bytes). Downloads are cached in
-# build/cache/.
+# reproducible (same inputs → same image bytes), except the Go image's
+# gopls cache (~/.cache/gopls), which varies from build to build
+# (scripts/compare-images.nu compares two images without it). Downloads
+# are cached in build/cache/.
 
 def sha256-of [path: path] { open --raw $path | hash sha256 }
 
@@ -34,8 +36,8 @@ def fetch-pinned [url: string, dest: path, sha: string] {
 # gopls for linux/arm64, cross-compiled with the pinned host Go (the same
 # release as the guest's) from the pinned module, with
 # image/gopls-deterministic.patch applied (its file cache encodes maps in
-# a fixed order, so the warmed cache is reproducible; NOTES.md, "Go in the
-# guest"). -trimpath, no VCS stamp and an empty build id give the same
+# a fixed order, so most of the warmed cache is reproducible; NOTES.md,
+# "Go in the guest"). -trimpath, no VCS stamp and an empty build id give the same
 # bytes on every machine. Module downloads go to build/cache/gomod; the
 # module's sum must be the pinned one.
 def build-gopls [root: path, go: record, patch: path, dest: path] {

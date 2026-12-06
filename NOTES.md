@@ -148,7 +148,8 @@ verified.
   the image the v0.1.1 release workflow built on GitHub's runner was
   byte-identical to the local build of the same commit (SHA-256
   `bfd35d016a4fb499f3dd890e904140233fd4327a309fcdec90241a2a63cebae6`).
-  So a cache hit gives the image a build would.
+  So a cache hit gives the image a build would. (The Go image: apart from
+  gopls's cache, see "Go in the guest".)
 - Not yet verified: a real cache hit in CI (needs a push).
 - The Go leg runs on GitHub's arm64 runner (`ubuntu-24.04-arm`, free
   for public repositories), where the cache warm-up container runs
@@ -432,6 +433,25 @@ fixed time. `pack` in `build-image.nu` now sets that inode's mtime to the
 build epoch after mkfs (`--packed-time`; the superblock checksum covers
 only the superblock). With that, c1 and c2 were byte-identical.
 
+That still left gopls's cache: two full builds of the final branch (d1,
+d2) differed only inside `~/.cache/gopls`, where d2 had cached one more
+package (`internal/syscall/execenv`). Six more gopls-only warm-ups (three
+with `GOMAXPROCS=1`) showed that both the set of packages gopls
+type-checks (`internal/syscall/unix`, `internal/syscall/execenv` some of
+the time) and the keys of some packages (`crypto/internal/fips140/aes`,
+`crypto/elliptic`: the same content under different keys) vary between
+runs, single-threaded or not. That is deeper than map order. Without the
+cache the first completion is ~11 s; with it (d1) 2.3–2.5 s in Chromium,
+3.3 s in Firefox, the same as before (issue #3). Decided 2026-12-06: keep
+the cache. **So the Go image is reproducible except `~/.cache/gopls`**:
+`nu scripts/compare-images.nu a.erofs b.erofs` compares two images by
+every path's type, mode, owner, size, link target, a file's mtime and
+SHA-256, and the distro header (apart from its size fields), with that
+directory left out; d1 and d2 were the same that way, and differed only in
+gopls files with `--with-gopls`. A cached image in CI is as good as a
+fresh build: same inputs, and only the selection of gopls's cached
+results differs.
+
 Across architectures: the same tree packed by the pinned builder on amd64
 and on arm64 (qemu) gave images of the same size that differed only in
 one directory's mtime, the extraction time of that test's own tree;
@@ -445,8 +465,10 @@ reads only the non-test sources of a package to compute its cache key),
 tools, and strips the binaries (the release's tool ids come from its
 version, not the binary, so stripping does not change cache keys).
 
-**The image:** 70.6 MB with all 28 lessons (Nushell's is 17.6 MB): the
-toolchain plus a 119 MB cache, zstd level 22; warming took 1,411 s
+**The image:** 80.5 MB with all 28 lessons and gopls (2026-12-06, d1;
+before gopls 70.6 MB; Nushell's is 17.6 MB): the toolchain, gopls (28 MB)
+plus a 119 MB Go build cache and a 10.3 MB gopls cache, zstd level 22.
+Until 2026-12-05 (in-guest warming): 70.6 MB; warming took 1,411 s
 (69.1 MB and 107 MB with lessons 1–2 only). Every lesson's solution also
 passed `check` inside the guest for lessons 17 (four mutants, 19.6 s),
 19, 21, 23, 26, 27 (`net/http`) and 28 (5–7 s each). Booted in Node from that

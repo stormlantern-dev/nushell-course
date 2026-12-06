@@ -80,9 +80,10 @@ rm -rf "$HOME/course"
 # analysis key covers its dependencies' results, so it varies too. Leave
 # the "analysis" entries out, with the values only they used, and
 # goimports's index (a random number in its name, a time inside): gopls
-# computes them in the guest when needed. The other kinds (export data,
-# typerefs, xrefs, method sets, tests, diagnostics) are identical from
-# build to build.
+# computes them in the guest when needed. The rest is kept although it is
+# not fully reproducible either: which packages gopls type-checks, and the
+# keys of some, vary from build to build (NOTES.md, "Go in the guest";
+# scripts/compare-images.nu leaves ~/.cache/gopls out).
 rm -rf "$HOME/.cache/goimports"
 for g in "$HOME"/.cache/gopls/*/; do
   find "$g" -type f -name '*-analysis' -delete

@@ -14,7 +14,10 @@
 # tracks/<track>/rootfs/ (and lessons/, scripts/warm-go-cache.sh and
 # image/gopls-deterministic.patch, for
 # a track with Go), hidden ones included, by path, mode and content. The
-# build is reproducible, so the same key means the same image bytes.
+# build is reproducible, so the same key means the same image bytes; for
+# a track with Go, the same apart from gopls's cache (~/.cache/gopls),
+# whose entries vary between builds of the same inputs (a cached image is
+# as valid as a fresh one; scripts/compare-images.nu checks the rest).
 
 def inputs [root: path, track: string] {
     let t = (open ($root | path join tracks $track track.nuon))

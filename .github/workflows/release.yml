@@ -81,7 +81,8 @@ jobs:
       # scripts, image pins, the track's settings, rootfs and lessons), so a
       # release that changes only the page, the font or the link card
       # reuses the cached image. The build is reproducible, so a cached
-      # image is the image a build would make.
+      # image is the image a build would make (for Go apart from gopls's
+      # cache, ~/.cache/gopls; NOTES.md, "Go in the guest").
       - name: Image cache key
         id: image-key
         run: echo "key=course-image-${IMAGE_CACHE_VERSION}-${{ matrix.track }}-$(nu scripts/image-key.nu --track ${{ matrix.track }})" >> "$GITHUB_OUTPUT"
