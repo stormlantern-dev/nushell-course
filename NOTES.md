@@ -25,6 +25,7 @@ in a fresh browser context (nothing cached).
 | Nushell in the guest | 0.117.0, official `aarch64-unknown-linux-musl` static build |
 | Go in the guest (Go track) | 1.27.4, official `linux/arm64` release |
 | Monaco Editor (Go track) | 0.58.0, its AMD build |
+| gopls (Go track) | v0.24.0, built from source with Go 1.27.4 for linux/arm64 |
 | ghostty-web | 0.4.0 |
 
 The task brief named unkernel v0.2.0; by 2026-12-04 npm's latest was
@@ -410,6 +411,45 @@ errors.
   the editor through `onChange` (debounced 250 ms); a change that is the
   page's own save is recognised by its content and ignored, so typing is
   never overwritten by an echo of an older save.
+
+## gopls in the editor (2026-12-06)
+
+- gopls v0.24.0 cross-compiles for linux/arm64 with the host Go
+  (`CGO_ENABLED=0`, 28 MB stripped) and runs in the guest as is. The page
+  starts it with `vm.spawn(..., { pty: false })` and speaks LSP over the
+  pipes (web/lsp.js); no pty, so no line discipline in the way.
+- Probe in Node, cold cache, lesson-1-size module importing fmt:
+  initialize 0.5 s; the first completion after `fmt.` 10.7 s (gopls
+  type-checks fmt and its dependencies from source under the JIT); the
+  next 25 ms; hover 0.6 s; diagnostics arrive. Peak RSS 149 MB of the
+  768 MiB guest. Indicative only (busy machine).
+- So the image build warms gopls's cache too: scripts/warm-go-cache.mjs
+  runs `gopls check` on every lesson's solution under ~/course/<slug>
+  (where the page has the files) and ships ~/.cache/gopls with the Go
+  build cache, mtimes in 2100 for the same reason: gopls's file cache
+  also touches entries older than an hour and deletes those unused for 5
+  days (internal/filecache).
+- Each lesson directory is a module; gopls (rooted at ~/course) makes a
+  view per go.mod of the open files. The editor sends the full text on
+  every change (files are small), so completion sees unsaved text.
+- Completion items carry `additionalTextEdits`: completing `strings.Fields`
+  without the import adds `import "strings"`.
+- Started 1.5 s after the shell's first prompt, not on touch devices
+  (memory; `?lsp=1` forces it), `?lsp=0` turns it off; without gopls in
+  the image or when it exits, the editor just has no completion.
+
+## Focus and the clipboard (2026-12-06)
+
+- With a mouse (`(hover: hover) and (pointer: fine)`), entering the editor
+  or terminal pane moves the keyboard there (`pointerenter`), except
+  while a button is held (a selection dragged across) or the lesson menu
+  has the focus. Touch keeps tap-to-focus.
+- ghostty-web 0.4.0 already copies a selection on mouse-up and on a
+  double click (navigator.clipboard, so a secure context: localhost or
+  https), lets Ctrl/Cmd+V (and Ctrl+Shift+V) through to the browser's
+  paste, and its right-click menu has Copy and Paste. Added in main.js:
+  Ctrl+Shift+C and Ctrl+Insert copy, Shift+Insert pastes
+  (`clipboard.readText()`; Firefox asks with a small Paste button).
 
 ## Service Worker cache (2026-12-05)
 

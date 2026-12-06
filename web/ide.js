@@ -397,6 +397,20 @@ export async function setupIde({ vm, track, monacoBase, lessonsUrl, status, mark
   }
   document.body.dataset.pane = "lesson";
 
+  // Focus follows the mouse: with a mouse, the pane under the pointer (the
+  // editor or the terminal) gets the keys, as in a tiling window manager.
+  // Not while a button is held (a selection being dragged across panes),
+  // and not while the lesson menu is open. Touch keeps tap-to-focus.
+  if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
+    const follow = (el, focus) => el.addEventListener("pointerenter", (e) => {
+      if (e.pointerType !== "mouse" || e.buttons) return;
+      if (document.activeElement?.matches("select, input")) return;
+      if (!el.contains(document.activeElement)) focus();
+    });
+    follow($("#editor-pane"), () => editor?.focus());
+    follow($("#terminal-pane"), () => window.__term?.focus?.());
+  }
+
   // ---- start ----
   monaco = await monacoP;
   mark("editorLoaded");
@@ -418,6 +432,19 @@ export async function setupIde({ vm, track, monacoBase, lessonsUrl, status, mark
   window.__editor = editor;
   window.__monaco = monaco;
 
+  // Completion, hover and diagnostics from gopls in the guest (lsp.js).
+  // Not on a touch device (memory, and the soft keyboard hides the
+  // suggestions anyway) unless ?lsp=1; ?lsp=0 turns it off.
+  const lspParam = new URLSearchParams(location.search).get("lsp");
+  let lsp = null;
+  async function startLsp() {
+    if (lsp || lspParam === "0" || (lspParam !== "1" && matchMedia("(pointer: coarse)").matches)) return;
+    lsp = {};
+    const { startGopls } = await import("./lsp.js");
+    lsp = await startGopls({ vm, monaco, root: MOUNT, mark });
+    window.__lsp = lsp;
+  }
+
   return {
     // Called by main.js with the shell's pty once nu runs.
     attach(p) { pty = p; },
@@ -432,6 +459,9 @@ export async function setupIde({ vm, track, monacoBase, lessonsUrl, status, mark
       if (ready) return;
       ready = true;
       for (const c of queue.splice(0)) run(c);
+      // gopls a moment after the first prompt, so it does not slow the
+      // first lesson's start.
+      setTimeout(startLsp, 1500);
     },
     // OSC messages from the trainer.
     onMessage(msg, progress) {

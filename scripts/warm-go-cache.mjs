@@ -1,7 +1,8 @@
 // Fill the Go build cache of a Go course image, inside the image itself:
 // boot it, build, vet and test every lesson's solution (with its hidden
 // checks) and the standard library packages lessons may use, then save
-// $HOME/.cache/go-build as a tar file. scripts/build-image.nu puts that
+// $HOME/.cache/go-build (and gopls's cache, $HOME/.cache/gopls) as a tar
+// file. scripts/build-image.nu puts that
 // into the final image, so a learner's first `go run` takes seconds
 // instead of minutes (the compiler runs emulated; NOTES.md, "Go in the
 // guest").
@@ -48,7 +49,24 @@ for d in /opt/training/lessons/*/; do
   echo "== $slug $(( $(date +%s) - start ))s"
 done
 du -sh $HOME/.cache/go-build
-tar -C $HOME/.cache -cf /tmp/go-build.tar go-build
+# gopls's cache (web/lsp.js): every lesson's solution type-checked where
+# the page has its files (~/course/<lesson>), so the editor's first
+# completion loads the standard library's facts instead of computing them.
+echo "== gopls"
+for d in /opt/training/lessons/*/; do
+  slug=$(basename "$d")
+  w=$HOME/course/$slug
+  mkdir -p "$w"
+  cp -r "$d"solution/. "$w"/
+  cd "$w"
+  start=$(date +%s)
+  gopls check $(find . -name '*.go' -not -name '*_test.go') >/dev/null 2>&1 || true
+  echo "== gopls $slug $(( $(date +%s) - start ))s"
+done
+cd /tmp
+rm -rf $HOME/course
+du -sh $HOME/.cache/gopls
+tar -C $HOME/.cache -cf /tmp/go-build.tar go-build gopls
 `;
 
 const t0 = performance.now();

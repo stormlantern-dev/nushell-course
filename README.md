@@ -24,6 +24,7 @@ keypress → ghostty-web → pty.write() ─┐
 ghostty-web renders ← term.write() ← pty.output
 
 Go track:  Monaco ── save via the guest ──▶ ~/course (a MemoryFs on the page, over 9p) ──▶ localStorage
+           Monaco ◀── LSP over pipes ──▶ gopls serve (in the guest)
 ```
 
 In the Nushell track `check 1 { your pipeline }` runs your pipeline and
@@ -31,7 +32,14 @@ compares its *structured* result with the expected one. In the Go track
 you edit files in the editor; **Run** types `go run .` into the terminal,
 and **Check** (`check`) runs the lesson's hidden tests on your code with
 `go test -json` and shows which pass. Your Go files are kept in the
-browser, so they survive a reload.
+browser, so they survive a reload. The editor completes code, shows
+documentation on hover and marks errors as you type, from
+[gopls](https://go.dev/gopls) running in the guest.
+
+With a mouse, the keyboard follows the pointer: over the editor you type
+code, over the terminal commands. In the terminal, selecting text copies
+it (also Ctrl+Shift+C or Ctrl+Insert); Ctrl+V, Ctrl+Shift+V or
+Shift+Insert pastes, and Ctrl+C stays the interrupt.
 
 [NOTES.md](NOTES.md) has what was measured and verified, the failure
 modes, and why things are built the way they are.
@@ -113,7 +121,7 @@ The browser tests use the system's `/usr/bin/chromium` or
 
 | Path | What |
 | --- | --- |
-| `web/` | the page, shared by every track: `index.html`, `main.js` (boot + terminal), `ide.js` (lesson pane + editor), `style.css` |
+| `web/` | the page, shared by every track: `index.html`, `main.js` (boot + terminal), `ide.js` (lesson pane + editor), `lsp.js` (gopls for the editor), `style.css` |
 | `image/pins.nuon` | pinned inputs of the images |
 | `tracks/<track>/track.nuon` | a track: title, layout, guest memory, image identity, storage keys, link-card texts |
 | `tracks/common/rootfs/opt/course/look.nu` | the terminal's look, shared: colours, Powerline prompt, `with-icons` |

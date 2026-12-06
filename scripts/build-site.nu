@@ -145,7 +145,7 @@ def build-track [root: path, track: record, out: path, image: path, url: string,
     # Name them by content. The fonts first: style.css refers to them.
     let fonts = $"fonts-(dir-hash $"($stage)/fonts")"
     mv $"($stage)/fonts" $"($out)/($fonts)"
-    cp web/main.js web/ide.js web/style.css $"($stage)/app/"
+    cp web/main.js web/ide.js web/lsp.js web/style.css $"($stage)/app/"
     if $ide { lessons-json $"tracks/($track.id)/lessons" | save --raw $"($stage)/app/lessons.json" }
     replace-in $"($stage)/app/style.css" 'url("./fonts/' $"url\(\"../($fonts)/"
     let app = $"app-(dir-hash $"($stage)/app")"

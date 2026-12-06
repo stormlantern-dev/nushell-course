@@ -33,6 +33,7 @@ packages are added or removed.
 | --- | --- | --- |
 | Nushell (`/usr/bin/nu`, the official static `aarch64-unknown-linux-musl` release build, symbol table stripped) | 0.117.0 | MIT (`/usr/share/licenses/nushell/LICENSE`); its Rust dependencies keep their own licenses |
 | Go (`/usr/local/go`, Go track only: the official `linux/arm64` release with `api/`, `doc/`, `misc/`, `test/`, `src/cmd/`, test files, testdata and the cgo, fix and preprofile tools removed, binaries stripped) | 1.27.4 | BSD-3-Clause (`/usr/local/go/LICENSE`, `/usr/local/go/PATENTS`) |
+| gopls (`/usr/local/bin/gopls`, Go track only), built from source for linux/arm64; its module dependencies (golang.org/x/*, BurntSushi/toml, fatih/*, segmentio/*, mvdan.cc/*, honnef.co/go/tools, modelcontextprotocol/go-sdk and others: `go version -m /usr/local/bin/gopls` lists them) are linked in | v0.24.0 | BSD-3-Clause (gopls and golang.org/x/*); the dependencies MIT, BSD-3-Clause or Apache-2.0, each under its own license; source: https://proxy.golang.org/golang.org/x/tools/gopls/@v/v0.24.0.zip and the versions `go version -m` lists |
 | alpine-baselayout, alpine-baselayout-data | 3.7.2-r1 | GPL-2.0-only |
 | alpine-keys | 2.6-r0 | MIT |
 | alpine-release | 3.24.4-r0 | MIT |

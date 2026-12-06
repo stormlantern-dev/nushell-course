@@ -2,7 +2,9 @@
 // boot, lesson 1 opens in the editor by itself, a failing Check, the
 // solution typed into the editor, Run, a passing Check; then a reload: the
 // progress and the edited file are still there (localStorage → ~/course);
-// then Start over puts the starter file back.
+// then Start over puts the starter file back. Also: focus follows the
+// mouse, Ctrl+Shift+C copies from the terminal, gopls completes and marks
+// errors.
 //
 //   nu scripts/build-site.nu --track go && node tests/ide.mjs [--browser chromium|firefox] [--exe PATH]
 //
@@ -69,6 +71,57 @@ try {
   await page.keyboard.type("lesson 1\n");
   await page.waitForFunction(() => document.querySelector("#lesson-title")?.textContent.startsWith("1."), null, { timeout: 60000 });
   await page.waitForFunction(() => window.__editor?.getModel()?.getValue().startsWith("package main"), null, { timeout: 30000 });
+
+  // Focus follows the mouse: over the editor the keys go there, over the
+  // terminal back to the shell.
+  const focused = () => page.evaluate(() => (document.activeElement?.closest("#editor-pane") ? "editor" : document.activeElement?.closest("#terminal-pane") ? "terminal" : "elsewhere"));
+  await page.mouse.move(700, 200);
+  await page.mouse.move(800, 220);
+  await page.waitForTimeout(200);
+  const overEditor = await focused();
+  await page.mouse.move(800, 750);
+  await page.mouse.move(820, 760);
+  await page.waitForTimeout(200);
+  const overTerminal = await focused();
+  result.focusFollowsMouse = { overEditor, overTerminal };
+  if (overEditor !== "editor" || overTerminal !== "terminal") throw new Error("focus does not follow the mouse: " + JSON.stringify(result.focusFollowsMouse));
+
+  // Copy from the terminal: a selection made with the mouse is in the
+  // clipboard (Chromium: clipboard permissions granted for the test).
+  if (which === "chromium") {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: `http://localhost:${port}` });
+    await page.evaluate(() => window.__term.selectAll());
+    await page.locator("#terminal").focus();
+    await page.keyboard.press("Control+Shift+C");
+    await page.waitForTimeout(300);
+    const clip = await page.evaluate(() => navigator.clipboard.readText());
+    result.copied = clip.includes("Welcome to the Go course!");
+    if (!result.copied) throw new Error("Ctrl+Shift+C did not copy the terminal's selection: " + clip.slice(0, 200));
+    await page.evaluate(() => window.__term.clearSelection?.());
+  }
+
+  // gopls: completion after `fmt.`, a diagnostic for an unused variable.
+  await page.waitForFunction(() => window.__course?.marks?.goplsReady, null, { timeout: 120000 });
+  result.goplsReadyMark = await page.evaluate(() => window.__course.marks.goplsReady);
+  const starter = await page.evaluate(() => window.__editor.getValue());
+  let tl = Date.now();
+  await page.evaluate(() => {
+    const ed = window.__editor;
+    ed.setValue('package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Pr\n}\n');
+    ed.setPosition({ lineNumber: 6, column: 8 });
+    ed.focus();
+    ed.trigger("test", "editor.action.triggerSuggest", {});
+  });
+  await page.waitForFunction(() => [...document.querySelectorAll(".suggest-widget .monaco-list-row")].some((r) => r.textContent.includes("Println")), null, { timeout: 120000, polling: 250 });
+  result.firstCompletionMs = Date.now() - tl;
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => window.__editor.setValue('package main\n\nfunc main() {\n\tx := 1\n}\n'));
+  tl = Date.now();
+  await page.waitForFunction(() => window.__monaco.editor.getModelMarkers({ owner: "gopls" }).some((m) => /declared and not used/.test(m.message)), null, { timeout: 60000, polling: 250 });
+  result.diagnosticMs = Date.now() - tl;
+  await page.evaluate((s) => window.__editor.setValue(s), starter);
+  await page.waitForTimeout(1200); // saved back
+  await page.mouse.move(820, 760); // the keys back to the terminal
 
   // A failing check.
   let t = Date.now();
