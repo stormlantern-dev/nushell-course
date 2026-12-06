@@ -160,7 +160,11 @@ def main [
 
     # 2. A throwaway container with erofs-utils (zstd) and an aarch64 strip.
     podman rm --force $box | complete | ignore
-    podman run --detach --name $box --network host $pins.builder.image sleep infinity | ignore
+    # The host's own platform: the pin is a multi-arch index, and without
+    # --platform podman runs whichever variant it pulled last (an arm64
+    # one under qemu packs for hours).
+    let platform = if $nu.os-info.arch == "aarch64" { "linux/arm64" } else { "linux/amd64" }
+    podman run --detach --platform $platform --name $box --network host $pins.builder.image sleep infinity | ignore
     try {
         in-box $box sh -c "apt-get update -qq" | ignore
         in-box $box env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ...$pins.builder.packages | ignore
