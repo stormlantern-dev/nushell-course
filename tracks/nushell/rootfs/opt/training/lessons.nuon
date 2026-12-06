@@ -52,7 +52,11 @@ condition you name a column directly:
 
 `get` takes one column out of a table, as a list:
 
-> open data/services.csv | get language'#
+> open data/services.csv | get language
+
+Compare it with `select` from lesson 2: `select language` keeps a
+*table* with one column, `get language` gives just the values, a
+*list*. When a lesson asks for a list, end with `get`.'#
     assignment: "Return the *names* of the services written in Rust, as a list."
     hint: "Strings are quoted: `where language == \"Rust\"`, then `get name`."
     solution: "open data/services.csv | where language == \"Rust\" | get name"
@@ -68,7 +72,7 @@ turns it around. `first n` keeps the first n rows:
 
 Each step does one thing, and you can run the pipeline up to any `|`
 to look at what flows through it.'#
-    assignment: "Return the names of the three services with the most replicas, most first."
+    assignment: "Return the names of the three services with the most replicas, most first, as a list."
     hint: "`sort-by replicas --reverse`, then `first 3`, then `get name`."
     solution: "open data/services.csv | sort-by replicas --reverse | first 3 | get name"
     check: { expected: [gateway, auth, search] }
@@ -188,7 +192,7 @@ Nushell checks them for you:
 Inside the body a parameter is a variable (`$name`). A command
 defined at the prompt stays available until you leave the shell.
 Commands can span several lines: press Enter inside the braces.'#
-    assignment: "Define `slow-requests [ms: int]` that returns the `path` of every request in data/requests.json that took *more* than `ms` milliseconds. Then check it with: check 10 { slow-requests 300 }"
+    assignment: "Define `slow-requests [ms: int]` that returns the `path` of every request in data/requests.json that took *more* than `ms` milliseconds, as a list. Then check it with: check 10 { slow-requests 300 }"
     hint: "def slow-requests [ms: int] { open data/requests.json | where ms > $ms | get path }"
     setup: "def slow-requests [ms: int] { open data/requests.json | where ms > $ms | get path }"
     solution: "slow-requests 300"
@@ -208,7 +212,7 @@ Commands can span several lines: press Enter inside the braces.'#
 
 So your own commands fit between built-in ones, like `where` or
 `sort-by` do.'#
-    assignment: "Define `by-language [lang: string]` that takes a table of services from the pipeline and returns the names of those written in `lang`. Check it with: check 11 { open data/services.csv | by-language Go }"
+    assignment: "Define `by-language [lang: string]` that takes a table of services from the pipeline and returns the names of those written in `lang`, as a list. Check it with: check 11 { open data/services.csv | by-language Go }"
     hint: "def by-language [lang: string] { $in | where language == $lang | get name }"
     setup: "def by-language [lang: string] { $in | where language == $lang | get name }"
     solution: "open data/services.csv | by-language Go"
