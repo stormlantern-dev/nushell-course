@@ -258,6 +258,7 @@ export async function startGopls({ vm, monaco, root, mark }) {
   return {
     get alive() { return alive; },
     ms,
+    request, // for tests and the console: window.__lsp.request(method, params)
     dispose() {
       subs.forEach((s) => s.dispose());
       if (alive) {

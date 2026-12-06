@@ -136,7 +136,9 @@ function loadMonaco(base) {
     s.src = new URL("vs/loader.js", base).href;
     s.onload = () => {
       window.require.config({ paths: { vs: new URL("vs", base).href.replace(/\/$/, "") } });
-      window.require(["vs/editor", "vs/basic-languages/monaco.contribution"], (m) => resolve(m), reject);
+      // vs/course-editor: the editor with all its features (completion,
+      // hover, parameter hints), written by scripts/build-site.nu.
+      window.require(["vs/course-editor", "vs/basic-languages/monaco.contribution"], (m) => resolve(m), reject);
     };
     s.onerror = () => reject(new Error("the editor did not load"));
     document.head.append(s);
