@@ -70,10 +70,13 @@ pinned by SHA-256 in [image/pins.nuon](image/pins.nuon), cached in
 `build/cache/`), extracts the image in a throwaway Debian container, adds
 Nushell, [tracks/common/rootfs/](tracks/common/rootfs/) and the track's
 `rootfs/`, and repacks it. For Go it also adds the toolchain (without its
-own sources, tests and cgo), the lessons, and a build cache: it boots a
-first pack of the image in Node and builds, vets and tests every lesson's
-solution inside the guest (`scripts/warm-go-cache.mjs`), so a learner's
-`go run` takes seconds instead of minutes. The builds are reproducible:
+own sources, tests and cgo), gopls, the lessons, and Go's and gopls's
+caches: it builds, vets and tests every lesson's solution with the
+image's own linux/arm64 toolchain in an arm64 container
+(`scripts/warm-go-cache.sh`; on an x86-64 machine this needs qemu-user
+registered in binfmt_misc, e.g. Arch's `qemu-user-static` and
+`qemu-user-static-binfmt`), so a learner's `go run` takes seconds instead
+of minutes. The builds are reproducible:
 the same inputs give the same image bytes.
 
 The terminal's font (JetBrainsMono Nerd Font Mono, subset to woff2) is

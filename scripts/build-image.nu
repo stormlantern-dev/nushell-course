@@ -3,13 +3,17 @@
 # Alpine image plus Nushell, the shared course files (tracks/common/rootfs/)
 # and the track's own (tracks/<track>/rootfs/), repacked as a zstd erofs
 # image with unkernel's distro header. The Go track also gets the Go
-# toolchain, its lessons, and a Go build cache made by building every
-# lesson inside the image itself (scripts/warm-go-cache.mjs).
+# toolchain, gopls, its lessons, and Go's and gopls's caches made by
+# building every lesson with the image's own toolchain in an arm64
+# container (scripts/warm-go-cache.sh).
 #
 #   nu scripts/build-image.nu                 # the nushell track
 #   nu scripts/build-image.nu --track go
 #
-# Needs podman (rootless is fine) and network access for the first run.
+# Needs podman (rootless is fine) and network access for the first run;
+# for the Go track also arm64 containers: native on an arm64 host,
+# elsewhere qemu-user registered in binfmt_misc (Arch: qemu-user-static
+# and qemu-user-static-binfmt; Debian/Ubuntu: qemu-user-static).
 # Inputs are pinned in image/pins.nuon and checked by SHA-256; the build is
 # reproducible (same inputs → same image bytes). Downloads are cached in
 # build/cache/.
@@ -35,8 +39,11 @@ def build-gopls [root: path, go: record, dest: path] {
     if ($dest | path exists) { return }
     let hostgo = ($root | path join build cache $"host-go($go.version)")
     if not ($hostgo | path join bin go | path exists) {
-        let tgz = $"build/cache/go($go.version).linux-amd64.tar.gz"
-        fetch-pinned $go.host_url $tgz $go.host_sha256
+        # The host's own release: linux/amd64, or on an arm64 host (CI's
+        # arm64 runner) the image's linux/arm64 one.
+        let rel = if $nu.os-info.arch == "aarch64" { { url: $go.url, sha256: $go.sha256 } } else { { url: $go.host_url, sha256: $go.host_sha256 } }
+        let tgz = $"build/cache/($rel.url | url parse | get path | path basename)"
+        fetch-pinned $rel.url $tgz $rel.sha256
         rm -rf $hostgo
         mkdir $hostgo
         ^tar -xzf $tgz -C $hostgo --strip-components=1
@@ -44,17 +51,19 @@ def build-gopls [root: path, go: record, dest: path] {
     let tmp = ($root | path join build cache gopls-build)
     rm -rf $tmp
     mkdir $tmp
+    # Cross-compiled binaries go to bin/linux_arm64/, native ones to bin/.
+    let built = if $nu.os-info.arch == "aarch64" { $tmp | path join bin gopls } else { $tmp | path join bin linux_arm64 gopls }
     with-env {
         GOPATH: $tmp, GOBIN: "", GOMODCACHE: ($root | path join build cache gomod), GOCACHE: ($tmp | path join cache),
         GOOS: linux, GOARCH: arm64, CGO_ENABLED: "0", GOTOOLCHAIN: local, GOFLAGS: "-trimpath -buildvcs=false", GOPROXY: "https://proxy.golang.org", GOSUMDB: "sum.golang.org",
     } {
         ^($hostgo | path join bin go) install -ldflags "-s -w -buildid=" $"golang.org/x/tools/gopls@($go.gopls)"
-        let info = (^($hostgo | path join bin go) version -m ($tmp | path join bin linux_arm64 gopls))
+        let info = (^($hostgo | path join bin go) version -m $built)
         if not ($info | str contains $"golang.org/x/tools/gopls\t($go.gopls)\t($go.gopls_sum)") {
             error make { msg: $"gopls ($go.gopls): module sum is not the pinned ($go.gopls_sum)" }
         }
     }
-    cp ($tmp | path join bin linux_arm64 gopls) $dest
+    cp $built $dest
     chmod -R u+w $tmp
     rm -rf $tmp
 }
@@ -143,7 +152,7 @@ def main [
     let parts = [
         $pins.alpine.sha256 $pins.nushell.sha256 (tree-hash $root $trees) ($pins.erofs_opts | to nuon) ($pins.builder | to nuon)
         ($t | reject site | to nuon)
-    ] | append (if $t.go { [$pins.go.sha256 $pins.go.gopls_sum (sha256-of scripts/warm-go-cache.mjs)] } else { [] })
+    ] | append (if $t.go { [$pins.go.sha256 $pins.go.gopls_sum ($pins.warm | to nuon) (sha256-of scripts/warm-go-cache.sh)] } else { [] })
     let id_hash = ($parts | str join "\n" | hash sha256 | str substring 0..15)
     let image_id = $"($t.distro)-($pins.nushell.version)-($id_hash)"
     print $"image id: ($image_id)"
@@ -215,31 +224,42 @@ def main [
             let size = (pack $box [...$pins.erofs_opts $"-T($epoch)" --all-time] $t $image_id $dest)
             print $"packed ($size | into filesize)"
         } else {
-            # 8a. A quick first pack, to boot and fill the build cache with
-            # every package the lessons build, inside the guest itself (its
-            # compiler and paths are what the cache entries are keyed by).
-            let warm_img = $"build/($track)-warm.erofs"
-            pack $box ["-zzstd,level=3" $"-T($epoch)" --all-time] $t $"($image_id)-warm" $warm_img | ignore
+            # 8a. Fill the build caches (Go's and gopls's) with every package
+            # the lessons build, in an arm64 container (native on an arm64
+            # host, qemu-user elsewhere) running the image's own toolchain,
+            # gopls and lessons at the image's paths, with the image's file
+            # times: the cache entries are keyed by exactly those
+            # (scripts/warm-go-cache.sh).
+            in-box $box sh -c $"find /stage -exec touch -h -d @($epoch) {} +" | ignore
+            let warm = ($root | path join build $"($track)-warm")
             let out = ($root | path join build $"($track)-cache")
-            rm -rf $out
-            mkdir $out
-            node scripts/warm-go-cache.mjs $warm_img $out
-            podman cp $"($out)/go-build.tar" $"($box):/in/go-build.tar"
-            in-box $box sh -c "mkdir -p /stage/home/user/.cache && tar -xf /in/go-build.tar -C /stage/home/user/.cache && rm -f /stage/home/user/.cache/go-build/trim.txt && chown -R 1000:1000 /stage/home/user/.cache" | ignore
+            rm -rf $warm $out
+            mkdir $warm ($warm | path join home) $out
+            podman cp $"($box):/stage/usr/local/go" $"($warm)/go"
+            podman cp $"($box):/stage/usr/local/bin/gopls" $"($warm)/gopls"
+            podman cp $"($box):/stage/opt/training/lessons" $"($warm)/lessons"
+            (podman run --rm --platform linux/arm64 --network none
+                --userns=keep-id:uid=1000,gid=1000 --user 1000:1000
+                -v $"($warm)/go:/usr/local/go:ro" -v $"($warm)/gopls:/usr/local/bin/gopls:ro"
+                -v $"($warm)/lessons:/opt/training/lessons:ro"
+                -v $"($root)/scripts/warm-go-cache.sh:/warm-go-cache.sh:ro"
+                -v $"($warm)/home:/home/user" -v $"($out):/home/user/.cache" -w /tmp
+                $pins.warm.image sh /warm-go-cache.sh $"($epoch)")
+            podman cp $"($out)/." $"($box):/stage/home/user/.cache"
+            in-box $box sh -c "rm -f /stage/home/user/.cache/go-build/trim.txt && chown -R 1000:1000 /stage/home/user/.cache" | ignore
+            rm -rf $warm
             # Reproducible entries: each index entry ends in the time it was
             # written (Go's cache.go: "v1 <id> <out> %20d %20d\n"); fix it.
             let fixed = ($"($epoch)000000000" | fill --alignment right --width 20)
             in-box $box sh -c $"find /stage/home/user/.cache/go-build -name '*-a' -exec sed -i -E 's/^\(v1 [0-9a-f]{64} [0-9a-f]{64} +[0-9]+ \).{20}$/\\1($fixed)/' {} +" | ignore
             # Every file at the fixed time, the caches' in 2100: Go (and
-            # gopls's file cache, the same way) touches
-            # a cache entry when it is older than an hour and trims entries
-            # unused for 5 days. In the future, an entry is never touched
-            # (which on the image's overlay would copy it into memory) nor
-            # trimmed.
+            # gopls's file cache, the same way) touches a cache entry when
+            # it is older than an hour and trims entries unused for 5 days.
+            # In the future, an entry is never touched (which on the
+            # image's overlay would copy it into memory) nor trimmed.
             in-box $box sh -c $"find /stage -exec touch -h -d @($epoch) {} + && find /stage/home/user/.cache/go-build /stage/home/user/.cache/gopls -exec touch -h -d @4102444800 {} +" | ignore
-            # 8b. The real pack, keeping those times.
+            # 8b. The pack, keeping those times.
             let size = (pack $box [...$pins.erofs_opts $"-T($epoch)" --mkfs-time --preserve-mtime] $t $image_id $dest)
-            rm -f $warm_img
             print $"packed ($size | into filesize)"
         }
     } catch {|e|
