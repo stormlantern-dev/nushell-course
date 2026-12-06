@@ -11,21 +11,23 @@
 #   nu tracks/go/test-lessons.nu            # all lessons
 #   nu tracks/go/test-lessons.nu 3 7        # only these
 #
-# Uses the host Go of the same version as the image (image/pins.nuon,
-# go.host_url), downloaded once into build/host-go/.
+# Uses the host Go of the same version as the image (image/pins.nuon:
+# go.host_url on x86-64, the image's own go.url on an arm64 host such as
+# CI's arm64 runner), downloaded once into build/host-go/.
 
 def host-go [root: path] {
     let pins = (open ($root | path join image pins.nuon) | get go)
+    let rel = if $nu.os-info.arch == "aarch64" { { url: $pins.url, sha256: $pins.sha256 } } else { { url: $pins.host_url, sha256: $pins.host_sha256 } }
     let dir = ($root | path join build host-go)
     let bin = ($dir | path join bin go)
     if ($bin | path exists) and ((^$bin version) | str contains $"go($pins.version) ") { return ($dir | path join bin) }
-    let tgz = ($root | path join build cache $"go($pins.version).linux-amd64.tar.gz")
+    let tgz = ($root | path join build cache ($rel.url | url parse | get path | path basename))
     mkdir ($tgz | path dirname)
-    if not ($tgz | path exists) or ((open --raw $tgz | hash sha256) != $pins.host_sha256) {
-        print $"downloading ($pins.host_url)"
-        http get --raw $pins.host_url | save --raw --force $tgz
+    if not ($tgz | path exists) or ((open --raw $tgz | hash sha256) != $rel.sha256) {
+        print $"downloading ($rel.url)"
+        http get --raw $rel.url | save --raw --force $tgz
     }
-    if (open --raw $tgz | hash sha256) != $pins.host_sha256 { error make { msg: $"($tgz): SHA-256 mismatch" } }
+    if (open --raw $tgz | hash sha256) != $rel.sha256 { error make { msg: $"($tgz): SHA-256 mismatch" } }
     rm -rf $dir
     mkdir $dir
     ^tar -xzf $tgz -C $dir --strip-components=1

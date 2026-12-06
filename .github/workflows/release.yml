@@ -23,7 +23,7 @@ on:
       - "tracks/*/lessons/**"
       - "tracks/*/track.nuon"
       - "scripts/build-image.nu"
-      - "scripts/warm-go-cache.mjs"
+      - "scripts/warm-go-cache.sh"
       - "scripts/image-key.nu"
       - ".github/workflows/release.yml"
 
@@ -35,16 +35,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        track: [nushell, go]
-    runs-on: ubuntu-24.04
-    # The Go image builds every lesson inside the emulated guest to fill
-    # its build cache (NOTES.md, "Go in the guest").
+        include:
+          - track: nushell
+            runner: ubuntu-24.04
+            nu_arch: x86_64
+            nu_sha256: "2b808786d44af41170a29f8b9a15b5113bb6ea5dda9221098eca932f8a149924"
+          # The Go image's caches are filled by building every lesson with
+          # the image's own linux/arm64 toolchain in an arm64 container
+          # (NOTES.md, "Go in the guest"): native on GitHub's arm64 runner.
+          - track: go
+            runner: ubuntu-24.04-arm
+            nu_arch: aarch64
+            nu_sha256: "19966b94ae19f52e2cf0402cb99844ddfa06e2361cf6c77b1b2e29abd17e9188"
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     env:
       # Bump to force a fresh image build (README: "Image cache").
       IMAGE_CACHE_VERSION: "v1"
       NU_VERSION: "0.117.0"
-      NU_SHA256: "2b808786d44af41170a29f8b9a15b5113bb6ea5dda9221098eca932f8a149924"
+      NU_ARCH: ${{ matrix.nu_arch }}
+      NU_SHA256: ${{ matrix.nu_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -55,10 +65,10 @@ jobs:
 
       - name: Install Nushell (pinned, the same version as the image)
         run: |
-          curl -fsSL -o nu.tar.gz "https://github.com/nushell/nushell/releases/download/${NU_VERSION}/nu-${NU_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o nu.tar.gz "https://github.com/nushell/nushell/releases/download/${NU_VERSION}/nu-${NU_VERSION}-${NU_ARCH}-unknown-linux-musl.tar.gz"
           echo "${NU_SHA256}  nu.tar.gz" | sha256sum -c -
           mkdir -p "$HOME/.local/bin"
-          tar -xzf nu.tar.gz -C "$HOME/.local/bin" --strip-components=1 "nu-${NU_VERSION}-x86_64-unknown-linux-musl/nu"
+          tar -xzf nu.tar.gz -C "$HOME/.local/bin" --strip-components=1 "nu-${NU_VERSION}-${NU_ARCH}-unknown-linux-musl/nu"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - run: npm ci
@@ -71,7 +81,8 @@ jobs:
       # scripts, image pins, the track's settings, rootfs and lessons), so a
       # release that changes only the page, the font or the link card
       # reuses the cached image. The build is reproducible, so a cached
-      # image is the image a build would make.
+      # image is the image a build would make (for Go apart from gopls's
+      # cache, ~/.cache/gopls; NOTES.md, "Go in the guest").
       - name: Image cache key
         id: image-key
         run: echo "key=course-image-${IMAGE_CACHE_VERSION}-${{ matrix.track }}-$(nu scripts/image-key.nu --track ${{ matrix.track }})" >> "$GITHUB_OUTPUT"
@@ -83,7 +94,15 @@ jobs:
           path: build/${{ matrix.track }}.erofs
           key: ${{ steps.image-key.outputs.key }}
 
-      - name: Build the image (podman, preinstalled on the runner)
+      # Preinstalled on ubuntu-24.04; installed here if the arm64 runner's
+      # image lacks it.
+      - name: Podman
+        if: steps.image-cache.outputs.cache-hit != 'true'
+        run: |
+          command -v podman || { sudo apt-get update -qq && sudo apt-get install -y -qq podman; }
+          podman --version
+
+      - name: Build the image (podman)
         if: steps.image-cache.outputs.cache-hit != 'true'
         run: nu scripts/build-image.nu --track ${{ matrix.track }}
 

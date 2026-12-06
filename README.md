@@ -70,11 +70,16 @@ pinned by SHA-256 in [image/pins.nuon](image/pins.nuon), cached in
 `build/cache/`), extracts the image in a throwaway Debian container, adds
 Nushell, [tracks/common/rootfs/](tracks/common/rootfs/) and the track's
 `rootfs/`, and repacks it. For Go it also adds the toolchain (without its
-own sources, tests and cgo), the lessons, and a build cache: it boots a
-first pack of the image in Node and builds, vets and tests every lesson's
-solution inside the guest (`scripts/warm-go-cache.mjs`), so a learner's
-`go run` takes seconds instead of minutes. The builds are reproducible:
-the same inputs give the same image bytes.
+own sources, tests and cgo), gopls, the lessons, and Go's and gopls's
+caches: it builds, vets and tests every lesson's solution with the
+image's own linux/arm64 toolchain in an arm64 container
+(`scripts/warm-go-cache.sh`; on an x86-64 machine this needs qemu-user
+registered in binfmt_misc, e.g. Arch's `qemu-user-static` and
+`qemu-user-static-binfmt`), so a learner's `go run` takes seconds instead
+of minutes. The builds are reproducible: the same inputs give the same
+image bytes, except the Go image's gopls cache (`~/.cache/gopls`), whose
+entries vary from build to build (`nu scripts/compare-images.nu a.erofs
+b.erofs` compares two images without it; NOTES.md, "Go in the guest").
 
 The terminal's font (JetBrainsMono Nerd Font Mono, subset to woff2) is
 committed in `web/fonts/`; `nu scripts/build-font.nu` rebuilds it from the
@@ -283,7 +288,8 @@ the image's pins in `image/pins.nuon` (not the font), the track's
 `lessons/`. `--list` shows what it covers. A release that changes only
 the page, the font or a link card restores the images instead of
 building them. The builds are reproducible, so a restored image is the
-same bytes a build would give.
+same bytes a build would give (for Go: the same apart from gopls's cache,
+which is equally valid either way).
 
 The workflow also runs on pushes to `main` that touch the images' inputs,
 which builds them and saves the cache there: GitHub only lets a run

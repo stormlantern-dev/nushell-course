@@ -148,8 +148,14 @@ verified.
   the image the v0.1.1 release workflow built on GitHub's runner was
   byte-identical to the local build of the same commit (SHA-256
   `bfd35d016a4fb499f3dd890e904140233fd4327a309fcdec90241a2a63cebae6`).
-  So a cache hit gives the image a build would.
+  So a cache hit gives the image a build would. (The Go image: apart from
+  gopls's cache, see "Go in the guest".)
 - Not yet verified: a real cache hit in CI (needs a push).
+- The Go leg runs on GitHub's arm64 runner (`ubuntu-24.04-arm`, free
+  for public repositories), where the cache warm-up container runs
+  natively; the Nushell leg stays on x86-64. The builder container is
+  pinned by its multi-arch index digest, so it is the same Debian release
+  and packages on both.
 
 ## Deploys and cached files (2026-12-04)
 
@@ -336,13 +342,23 @@ restored (512 MiB is enough): `go run .` after an edit 2.0–2.3 s,
 binary itself 5 ms. The cache is portable between VMs: same toolchain,
 same paths, same settings.
 
-**So the image carries a build cache.** `scripts/warm-go-cache.mjs` boots
-a first pack of the image and, inside the guest as the course user,
+**So the image carries a build cache.** `scripts/warm-go-cache.sh`
 builds the allowed standard library packages (tracks/go/LESSONS.md) and
-builds, vets and tests every lesson's solution with its hidden checks.
-Cache keys depend on the exact settings, so they are fixed for every go
-command in `/usr/local/go/go.env` (`CGO_ENABLED=0`, `GOTOOLCHAIN=local`,
-`GOPROXY=off`, `GOSUMDB=off`), not only in the shell. (The spike showed
+builds, vets and tests every lesson's solution with its hidden checks,
+then runs `gopls check` on every solution. Until 2026-12-06 this ran
+inside the guest (a first pack of the image booted in Node); it now runs
+in an arm64 container (native on CI's `ubuntu-24.04-arm` runner,
+qemu-user on a PC) with the image's own `/usr/local/go` (pruned,
+stripped, its go.env), its gopls and its lessons, at the image's paths
+and file times, as uid 1000 with `HOME=/home/user`: what the cache keys
+depend on. Checked in the guest on the result: `go build -x` in a fresh
+`~/course/<lesson>` compiles only the lesson's own package (lessons 1, 6
+and 27), `go vet -x` compiles nothing, and `tests/guest.mjs --track go`
+passes. Warming took about 12 min under qemu on a busy machine (about
+20 min in the guest). Cache keys depend on the exact settings, so they
+are fixed for every go command in `/usr/local/go/go.env`
+(`CGO_ENABLED=0`, `GOTOOLCHAIN=local`, `GOPROXY=off`, `GOSUMDB=off`), not
+only in the shell. (The spike showed
 the cost of a mismatch: switching on `-trimpath` rebuilt everything,
 230 s.) Measured with lessons 1–2 only: warming 864 s (std packages
 including `net/http`, then 53 s and 66 s for the two lessons), cache
@@ -361,6 +377,86 @@ current time into `trim.txt` at startup. For reproducible bytes the time
 field at the end of each index entry (`v1 <id> <out> <size> <time>`) is
 set to the build epoch, and `trim.txt` is left out.
 
+**Reproducible entries (2026-12-06).** That was not enough: the same
+inputs gave different Go images on GitHub's runner and locally (image
+`gocourse-0.117.0-be14a178d3614a51`, SHA-256 `4dd1f006…` vs
+`ebb464a2…`), and two local builds differed too, while the Nushell image
+matched. Diffing the caches of two builds: every shared entry was
+identical apart from that time field, but about 17 small entries had
+different keys or existed in only one build. They were the go command's
+module index (`go index v2`) for the lessons' work directories
+(`/tmp/warm/<lesson>`), whose key hashes the name, size and mtime of
+every file in the directory (`GODEBUG=gocachehash=1` shows it), and
+which skips a directory with a file changed in the last ~2 s. Two things
+varied: the copied lesson files carried the copy time, and in a lesson
+with one main package `go build ./...` writes the executable (`hello`)
+into the directory, so the `go vet` and `go test` runs after it indexed
+a fresh mtime, or skipped the directory. Now `warm-go-cache.sh` sets
+every work file to the build epoch and builds with `go build -o
+/dev/null ./...`, so nothing is written there. gopls's work directories
+(`~/course/<lesson>`) get the same epoch times.
+
+With that, two builds gave identical Go build caches, but gopls's file
+cache still differed. Its `analysis` (facts) and `typerefs` values
+encoded Go maps in random iteration order (same size, same names,
+different order): `typerefs`' `encode()` ranges over a map (upstream's
+comment there: "move sort to encoder. Determinism is good"), and the
+analysis summary's `actionMap` is written by gopls's frob codec in map
+order. goimports's index has a random number in its name and a time
+inside. The other kinds (export data, xrefs, method sets, tests,
+diagnostics; 231 entries each) were identical. Dropping `analysis` and
+`typerefs` made the image reproducible but cost the editor 2.5–3.5 s on
+the first completion (`tests/ide.mjs`, Chromium, back to back: 2.8 s
+with them, 5.3 s without; issue #3).
+
+So the image's gopls is built from the pinned module source with
+`image/gopls-deterministic.patch`: frob writes map entries sorted by
+their encoded key, and typerefs encodes its classes sorted by name (the
+decoder sorts anyway, so the order carries no meaning). Two warm runs of
+the patched gopls then gave identical `typerefs`; `analysis` still
+differed, and not only in order: the set of facts depends on the order
+gopls analyses packages in (one run had a `ptrtoerror` fact for
+`crypto/internal/fips140/aes.KeySizeError`, the other not), and an
+analysis key covers its dependencies' results. The warm step therefore
+leaves out the `analysis` entries (and the values only they used) and
+`~/.cache/goimports`; gopls computes them in the guest when needed.
+Everything else in gopls's cache, `typerefs` included, was identical
+across the two runs (11 MB).
+
+The last difference was mkfs.erofs's own: with `--mkfs-time
+--preserve-mtime` every file keeps its time, but the packed file
+(`-Efragments`' shared tail fragments, an internal inode) gets the
+wall-clock time of the build; two builds with identical caches (c1, c2)
+differed in exactly those 12 bytes (`dump.erofs --nid=<packed nid>`).
+The Nushell image never had this, since `--all-time` gives every inode the
+fixed time. `pack` in `build-image.nu` now sets that inode's mtime to the
+build epoch after mkfs (`--packed-time`; the superblock checksum covers
+only the superblock). With that, c1 and c2 were byte-identical.
+
+That still left gopls's cache: two full builds of the final branch (d1,
+d2) differed only inside `~/.cache/gopls`, where d2 had cached one more
+package (`internal/syscall/execenv`). Six more gopls-only warm-ups (three
+with `GOMAXPROCS=1`) showed that both the set of packages gopls
+type-checks (`internal/syscall/unix`, `internal/syscall/execenv` some of
+the time) and the keys of some packages (`crypto/internal/fips140/aes`,
+`crypto/elliptic`: the same content under different keys) vary between
+runs, single-threaded or not. That is deeper than map order. Without the
+cache the first completion is ~11 s; with it (d1) 2.3–2.5 s in Chromium,
+3.3 s in Firefox, the same as before (issue #3). Decided 2026-12-06: keep
+the cache. **So the Go image is reproducible except `~/.cache/gopls`**:
+`nu scripts/compare-images.nu a.erofs b.erofs` compares two images by
+every path's type, mode, owner, size, link target, a file's mtime and
+SHA-256, and the distro header (apart from its size fields), with that
+directory left out; d1 and d2 were the same that way, and differed only in
+gopls files with `--with-gopls`. A cached image in CI is as good as a
+fresh build: same inputs, and only the selection of gopls's cached
+results differs.
+
+Across architectures: the same tree packed by the pinned builder on amd64
+and on arm64 (qemu) gave images of the same size that differed only in
+one directory's mtime, the extraction time of that test's own tree;
+mkfs.erofs itself gives the same bytes on both.
+
 **Toolchain size.** The release unpacks to 271 MB: `src/` 157 MB,
 `pkg/tool/` 66 MB, `bin/` 19 MB. The image drops `src/cmd/` (the
 toolchain's own sources), test files and `testdata/` (the go command
@@ -369,8 +465,10 @@ reads only the non-test sources of a package to compute its cache key),
 tools, and strips the binaries (the release's tool ids come from its
 version, not the binary, so stripping does not change cache keys).
 
-**The image:** 70.6 MB with all 28 lessons (Nushell's is 17.6 MB): the
-toolchain plus a 119 MB cache, zstd level 22; warming took 1,411 s
+**The image:** 80.5 MB with all 28 lessons and gopls (2026-12-06, d1;
+before gopls 70.6 MB; Nushell's is 17.6 MB): the toolchain, gopls (28 MB)
+plus a 119 MB Go build cache and a 10.3 MB gopls cache, zstd level 22.
+Until 2026-12-05 (in-guest warming): 70.6 MB; warming took 1,411 s
 (69.1 MB and 107 MB with lessons 1–2 only). Every lesson's solution also
 passed `check` inside the guest for lessons 17 (four mutants, 19.6 s),
 19, 21, 23, 26, 27 (`net/http`) and 28 (5–7 s each). Booted in Node from that
@@ -423,7 +521,7 @@ errors.
   type-checks fmt and its dependencies from source under the JIT); the
   next 25 ms; hover 0.6 s; diagnostics arrive. Peak RSS 149 MB of the
   768 MiB guest. Indicative only (busy machine).
-- So the image build warms gopls's cache too: scripts/warm-go-cache.mjs
+- So the image build warms gopls's cache too: scripts/warm-go-cache.sh
   runs `gopls check` on every lesson's solution under ~/course/<slug>
   (where the page has the files) and ships ~/.cache/gopls with the Go
   build cache, mtimes in 2100 for the same reason: gopls's file cache

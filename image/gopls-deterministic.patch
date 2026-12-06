@@ -1,0 +1,73 @@
+--- a/internal/util/frob/frob.go
++++ b/internal/util/frob/frob.go
+@@ -30,10 +30,12 @@
+ package frob
+ 
+ import (
++	"bytes"
+ 	"encoding/binary"
+ 	"fmt"
+ 	"math"
+ 	"reflect"
++	"slices"
+ 	"sync"
+ )
+ 
+@@ -211,16 +213,29 @@
+ 		len := v.Len()
+ 		out.uint32(uint32(len))
+ 		if len > 0 {
++			// Entries in the order of their encoded keys, not Go's
++			// random map order: the same value gives the same bytes.
++			type entry struct {
++				key []byte
++				val reflect.Value
++			}
++			entries := make([]entry, 0, len)
+ 			n := 0
+ 			kfrob, vfrob := fr.elems[0], fr.elems[1]
+ 			for iter := v.MapRange(); iter.Next(); n++ {
+-				kfrob.encode(out, iter.Key())
+-				vfrob.encode(out, iter.Value())
++				var kw writer
++				kfrob.encode(&kw, iter.Key())
++				entries = append(entries, entry{kw.data, iter.Value()})
+ 			}
+ 			if n != len {
+ 				// Better to be defensive than emit a malformed record.
+ 				panic("concurrent map modification")
+ 			}
++			slices.SortFunc(entries, func(a, b entry) int { return bytes.Compare(a.key, b.key) })
++			for _, e := range entries {
++				out.bytes(e.key)
++				vfrob.encode(out, e.val)
++			}
+ 		}
+ 
+ 	case reflect.Pointer:
+--- a/internal/cache/typerefs/refs.go
++++ b/internal/cache/typerefs/refs.go
+@@ -773,12 +773,21 @@
+ 		return i
+ 	}
+ 
+-	var refs []symbol // recycled temporary
++	// classes in order of their first (smallest) name, not Go's random
++	// map order: the same package gives the same bytes.
++	order := make([]int, 0, len(classNames))
+ 	for class, names := range classNames {
++		sort.Strings(names)
++		order = append(order, class)
++	}
++	sort.Slice(order, func(i, j int) bool { return classNames[order[i]][0] < classNames[order[j]][0] })
++
++	var refs []symbol // recycled temporary
++	for _, class := range order {
++		names := classNames[class]
+ 		set := classes[class]
+ 
+ 		// names, sorted
+-		sort.Strings(names)
+ 		gobDecls := make([]int32, len(names))
+ 		for i, name := range names {
+ 			gobDecls[i] = stringIndex(name)
